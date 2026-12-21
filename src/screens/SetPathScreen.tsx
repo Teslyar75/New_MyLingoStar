@@ -1,6 +1,7 @@
 /** Уровень 3 дорожки: внутри набора — карточки, разбитые на мини-блоки по 6, с фильтром по статусу. */
 import { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/T';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import { LearningPath } from '../components/LearningPath';

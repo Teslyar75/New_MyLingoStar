@@ -6,7 +6,8 @@
  */
 import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { Animated, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, PanResponder, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/T';
 
 import { STATUS_COLORS } from '../curriculum/types';
 import { colors, useSkinStyles } from '../theme';

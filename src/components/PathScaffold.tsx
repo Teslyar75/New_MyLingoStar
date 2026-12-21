@@ -1,6 +1,7 @@
 /** Общая оболочка экранов дорожки: закреплённая шапка, хлебные крошки, «Продолжить путь». */
 import type { ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/T';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { colors, useSkinStyles } from '../theme';
@@ -41,7 +42,7 @@ export function PathScaffold({
               <Text style={s.backText}>‹</Text>
             </Pressable>
           ) : null}
-          <Text style={[s.title, { flex: 1 }]} numberOfLines={1}>
+          <Text style={[s.title, { flex: 1 }]} numberOfLines={2}>
             {title}
           </Text>
           {headerRight}

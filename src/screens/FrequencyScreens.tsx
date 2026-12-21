@@ -1,6 +1,7 @@
 /** Вкладка «Частота»: частотный тренажёр 1000–20 000 слов напрямую. */
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/T';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import { LearningPath } from '../components/LearningPath';

@@ -1,11 +1,13 @@
 /** Уровень 1 дорожки: выбор уровня A1–C2, прогресс уровня, магистраль уроков. */
 import { useCallback, useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/T';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import { LearningPath } from '../components/LearningPath';
 import type { PathNode } from '../components/LearningPath';
 import { LanguagePill } from '../components/LanguagePicker';
+import { UiLanguagePill } from '../components/UiLanguagePicker';
 import { PathScaffold } from '../components/PathScaffold';
 import { useBasket } from '../context/LessonBasketContext';
 import { useAppState } from '../context/AppStateContext';
@@ -89,7 +91,12 @@ export function LevelPathScreen({ navigation }: Props) {
   return (
     <PathScaffold
       title={lang.code === 'en' ? 'Путь изучения английского' : 'Путь · ' + lang.name}
-      headerRight={<LanguagePill />}
+      headerRight={
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <LanguagePill />
+          <UiLanguagePill />
+        </View>
+      }
       crumbs={[{ label: 'Путь' }, { label: LEVEL_TITLES[activeLevel] }]}
       offline={data?.offline}
       onReconnect={reconnect}

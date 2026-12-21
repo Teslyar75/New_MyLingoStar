@@ -5,7 +5,8 @@
  * Без сторонних нативных пакетов, чтобы не ломать Expo Web.
  */
 import { createElement, useEffect, useMemo, useRef, useState } from 'react';
-import { PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { PanResponder, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/T';
 
 import { colors, useSkinStyles } from '../theme';
 

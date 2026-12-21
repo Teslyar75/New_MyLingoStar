@@ -1,6 +1,7 @@
 /** Вход тем же позывным и PIN, что на десктопе и в вебе. Есть вход в офлайн-демо. */
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Text } from '../i18n/T';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { API_URL, ApiError } from '../api/client';
@@ -8,6 +9,7 @@ import { useAuth } from '../auth/AuthContext';
 import { useAppState } from '../context/AppStateContext';
 import { colors, gap, shape, type as font, useSkinStyles } from '../theme';
 import { Button } from '../ui/kit';
+import { UiLanguagePill } from '../components/UiLanguagePicker';
 
 function messageFor(error: unknown): string {
   if (error instanceof ApiError) {
@@ -47,7 +49,10 @@ export function LoginScreen() {
   return (
     <SafeAreaView style={s.safe}>
       <ScrollView contentContainerStyle={s.wrap} keyboardShouldPersistTaps="handled">
-        <Text style={s.brand}>MyLingoStar</Text>
+        <View style={s.topRow}>
+          <Text style={s.brand}>MyLingoStar</Text>
+          <UiLanguagePill />
+        </View>
         <Text style={s.title}>Английский · путь уроков</Text>
         <Text style={s.lead}>Входите тем же аккаунтом, что и на десктопе и в вебе Star Typing. Прогресс и словарь общие.</Text>
         <Text style={s.status}>
@@ -75,7 +80,8 @@ const makeStyles = () =>
   StyleSheet.create({
     safe: { flex: 1, backgroundColor: colors.bg },
     wrap: { padding: gap.large, gap: gap.small, width: '100%', maxWidth: 520, alignSelf: 'center' },
-    brand: { color: colors.accent, fontSize: 34, fontWeight: '900', marginTop: 30 },
+    brand: { color: colors.accent, fontSize: 34, fontWeight: '900' },
+    topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 30 },
     title: { color: colors.text, fontSize: font.heading, fontWeight: '700' },
     lead: { color: colors.muted, fontSize: font.body },
     status: { color: colors.muted, fontSize: font.caption },

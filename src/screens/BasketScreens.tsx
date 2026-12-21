@@ -1,6 +1,8 @@
 /** Вкладка «Корзина ДЗ»: черновик учителя, выданные/полученные задания, выполнение задания. */
+import { translateUi } from '../i18n/LanguageContext';
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/T';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import { practiceTask } from '../api/client';
@@ -183,7 +185,7 @@ export function BasketHomeScreen({ navigation }: NativeStackScreenProps<BasketSt
                 ) : (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Удалить задание из корзины"
+                    accessibilityLabel={translateUi("Удалить задание из корзины")}
                     hitSlop={8}
                     disabled={busy}
                     onPress={() => setConfirmTask(t.id)}

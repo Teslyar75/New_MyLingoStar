@@ -3,7 +3,8 @@
  * Каждая плитка — мини-превью скина: его фон, карточка, полоски текста и кнопка
  * акцентного цвета, значок и русское название. Тап сразу перекрашивает всё
  * приложение (через SkinContext), выбор сохраняется на устройстве (ключ `st_skin`). */
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/T';
 
 import { colors, useSkin, useSkinStyles } from '../theme';
 import { SKINS } from './skins';

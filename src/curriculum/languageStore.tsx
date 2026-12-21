@@ -10,6 +10,7 @@ import type { ReactNode } from 'react';
 
 import { setPilotLanguages } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { getUiLanguage } from '../i18n/uiLanguageStore';
 import { kvGet, kvSet } from '../storage/kv';
 import type { LevelId } from './types';
 
@@ -212,7 +213,7 @@ export function setStudyLanguage(code: StudyLangCode, opts?: { syncServer?: bool
   if (opts?.syncServer) {
     void setPilotLanguages({
       learning_language: code,
-      interface_language: opts.interfaceLanguage || 'ru',
+      interface_language: opts.interfaceLanguage || getUiLanguage(),
     }).catch(() => undefined);
   }
   if (changed) {
@@ -258,7 +259,7 @@ export function StudyLanguageProvider({ children }: { children: ReactNode }) {
   const setLang = (next: StudyLangCode) => {
     setStudyLanguage(next, {
       syncServer: Boolean(pilot),
-      interfaceLanguage: pilot?.interface_language || 'ru',
+      interfaceLanguage: getUiLanguage(),
     });
   };
 

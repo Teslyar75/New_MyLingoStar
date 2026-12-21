@@ -5,7 +5,8 @@
  * Отрезок ПОД узлом окрашен статусом этого узла.
  */
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/T';
 
 import { colors, useSkinStyles } from '../theme';
 import { STATUS_COLORS } from '../curriculum/types';

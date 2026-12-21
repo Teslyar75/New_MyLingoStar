@@ -1,9 +1,11 @@
 /** Профиль: аккаунт, оформление (скины Star Typing), статус связи с сервером и Vosk ASR, легенда цветов дорожки. */
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/T';
 
 import { API_URL } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { LanguageSelectorCard } from '../components/LanguagePicker';
+import { UiLanguageSelectorCard } from '../components/UiLanguagePicker';
 import { PathScaffold } from '../components/PathScaffold';
 import { useAppState } from '../context/AppStateContext';
 import { STATUS_COLORS, STATUS_LABELS } from '../curriculum/types';
@@ -31,6 +33,7 @@ export function ProfileScreen() {
       </Card>
 
       <LanguageSelectorCard />
+      <UiLanguageSelectorCard />
 
       <Card>
         <SkinSection hint="Цвета и форма приложения — те же скины, что в Star Typing. Нажмите на плитку, чтобы сразу перекрасить приложение. Выбор сохраняется на этом устройстве." />

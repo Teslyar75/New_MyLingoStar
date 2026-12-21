@@ -1,6 +1,8 @@
 /** Редактируемая корзина урока: блоки, отдельные карточки, добавление из других наборов, выдача ДЗ. */
+import { translateUi } from '../i18n/LanguageContext';
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Text } from '../i18n/T';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import { pilotRoster, teacherStudents } from '../api/client';
@@ -141,7 +143,7 @@ export function TeacherLessonBasketScreen({ navigation }: Props) {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={s.label}>Срок (ГГГГ-ММ-ДД)</Text>
-            <TextInput style={s.input} value={d.deadline} onChangeText={(deadline) => basket.update({ deadline })} placeholder="необязательно" placeholderTextColor={colors.muted} />
+            <TextInput style={s.input} value={d.deadline} onChangeText={(deadline) => basket.update({ deadline })} placeholder={translateUi("необязательно")} placeholderTextColor={colors.muted} />
           </View>
         </View>
       </Card>
@@ -213,7 +215,7 @@ export function TeacherLessonBasketScreen({ navigation }: Props) {
         style={s.input}
         value={query}
         onChangeText={setQuery}
-        placeholder={poolLoading ? 'Загружаем набор…' : 'Поиск слова, глагола, фразового глагола, правила…'}
+        placeholder={translateUi(poolLoading ? 'Загружаем набор…' : 'Поиск слова, глагола, фразового глагола, правила…')}
         placeholderTextColor={colors.muted}
       />
       {found.map((p) => (

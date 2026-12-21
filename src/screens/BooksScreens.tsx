@@ -8,10 +8,12 @@
  *    время на прочтение, ученики);
  *  - ученик: экран ДЗ по чтению — абзацы, таймер, микрофон, счётчик качественных прочтений.
  */
+import { translateUi } from '../i18n/LanguageContext';
 import { useFocusEffect } from '@react-navigation/native';
 import * as DocumentPicker from 'expo-document-picker';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Text } from '../i18n/T';
 import type { StyleProp, TextStyle, ViewStyle } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
@@ -769,9 +771,9 @@ export function BookReaderScreen({
             </Text>
             <View style={s.row}>
               <Text style={s.muted}>Диапазон ¶</Text>
-              <TextInput style={[s.input, s.numInput]} keyboardType="numeric" value={rangeFrom} onChangeText={setRangeFrom} placeholder="от" placeholderTextColor={colors.muted} />
+              <TextInput style={[s.input, s.numInput]} keyboardType="numeric" value={rangeFrom} onChangeText={setRangeFrom} placeholder={translateUi("от")} placeholderTextColor={colors.muted} />
               <Text style={s.muted}>–</Text>
-              <TextInput style={[s.input, s.numInput]} keyboardType="numeric" value={rangeTo} onChangeText={setRangeTo} placeholder="до" placeholderTextColor={colors.muted} />
+              <TextInput style={[s.input, s.numInput]} keyboardType="numeric" value={rangeTo} onChangeText={setRangeTo} placeholder={translateUi("до")} placeholderTextColor={colors.muted} />
               <Button small kind="secondary" title="Выбрать" onPress={addRange} />
               <Button
                 small
@@ -813,7 +815,7 @@ export function BookReaderScreen({
               <Pressable
                 onPress={() => (assignMode ? pickPara(p.n) : onParaNumber(p.n))}
                 hitSlop={6}
-                accessibilityLabel={assignMode ? 'Выбрать абзац ' + p.n : 'Слушать с абзаца ' + p.n}
+                accessibilityLabel={translateUi(assignMode ? 'Выбрать абзац' : 'Слушать с абзаца') + ' ' + p.n}
                 style={[
                   s.paraNum,
                   assignMode && isSel && s.paraNumSel,
@@ -1078,7 +1080,7 @@ function AssignPanel({
                     setLimitSec(rec);
                   }}
                   style={[s.wpmChip, isActive && s.wpmChipActive, isBook && s.wpmChipBook]}
-                  accessibilityLabel={lv + ': ' + READING_WPM[lv] + ' слов в минуту, ' + formatDurationRu(rec)}
+                  accessibilityLabel={lv + ': ' + READING_WPM[lv] + ' ' + translateUi('слов в минуту') + ', ' + translateUi(formatDurationRu(rec))}
                 >
                   <Text style={[s.wpmLevel, isActive && s.wpmTextActive, isBook && !isActive && { color: CEFR_COLORS[lv] }]}>{lv}</Text>
                   <Text style={[s.wpmSpeed, isActive && s.wpmTextActive]}>{READING_WPM[lv]} сл/мин</Text>
@@ -1115,7 +1117,7 @@ function AssignPanel({
           step={TIME_STEP_SEC}
           disabled={noLimit}
           onChange={setManual}
-          accessibilityLabel="Лимит времени на прочтение"
+          accessibilityLabel={translateUi("Лимит времени на прочтение")}
         />
         <TimeStepButton title="+5с" disabled={noLimit} onPress={() => setManual(limitSec + TIME_STEP_SEC)} />
       </View>
@@ -1171,7 +1173,7 @@ function AssignPanel({
         style={s.input}
         value={title}
         onChangeText={setTitle}
-        placeholder={'Чтение: ' + bookTitle + (ranges ? ' · ' + ranges : '')}
+        placeholder={translateUi('Чтение:') + ' ' + bookTitle + (ranges ? ' · ' + ranges : '')}
         placeholderTextColor={colors.muted}
       />
       <Text style={s.label}>Примечание ученику (необязательно)</Text>

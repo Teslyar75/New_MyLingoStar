@@ -1,124 +1,101 @@
-/** Выбор языка — свойство аккаунта на сервере, а не локальный переключатель.
+/** Язык интерфейса: подписи приложения на выбранном языке.
  *
- * Язык обучения определяет контент и правила, язык интерфейса — подписи.
- * Оба списка и словарь интерфейса приходят из основного сервиса; здесь нет
- * второй копии словарей или переводов.
+ * Список языков и словари — те же, что в Star Typing Mobile (/api/ui-languages,
+ * /api/i18n/{code}); словари MyLingoStar дополнительно встроены в приложение
+ * (uiDictionaries.ts), поэтому перевод работает и без сервера, и во встроенном
+ * «Мобильном модуле». Выбор хранится локально (st_ui_lang) и, если выполнен вход,
+ * сохраняется в профиле (interface_language), как в Star Typing Mobile.
  */
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 
-import {
-  learnLanguages,
-  setPilotLanguages,
-  uiDictionary,
-  uiLanguages,
-} from '../api/client';
-import type { LanguageOption, PilotLanguages } from '../api/client';
+import { setPilotLanguages } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { getStudyLangCode } from '../curriculum/languageStore';
 import { sortedKeys, translatePhrase } from './translate';
+import { UI_DICTIONARIES } from './uiDictionaries';
+import type { UiLangCode } from './uiDictionaries';
+import {
+  getUiLanguage,
+  isUiLanguageHydrated,
+  loadSavedUiLanguage,
+  setUiLanguage,
+  subscribeUiLanguage,
+  UI_LANGUAGES,
+} from './uiLanguageStore';
+import type { UiLanguageOption } from './uiLanguageStore';
 
 type LanguageValue = {
   ready: boolean;
-  /** true, когда сервер ещё не знает выбор — показываем экран первого запуска. */
-  needsSetup: boolean;
-  learningLanguage: string | null;
-  interfaceLanguage: string | null;
-  learnOptions: LanguageOption[];
-  uiOptions: LanguageOption[];
+  /** Активный язык интерфейса. */
+  interfaceLanguage: UiLangCode;
+  uiOptions: UiLanguageOption[];
   /** Перевод готовой фразы интерфейса; неизвестные строки остаются как есть. */
   t: (phrase: string) => string;
-  /** Немедленная смена языка по тапу флага — без записи на сервер. */
-  preview: (code: string) => void;
-  save: (choice: PilotLanguages) => Promise<void>;
+  /** Сменить язык интерфейса (сразу, с сохранением). */
+  setInterfaceLanguage: (code: UiLangCode) => void;
 };
 
 const LanguageContext = createContext<LanguageValue | null>(null);
 
+const prepared = new Map<string, { dict: Record<string, string>; keys: string[] }>();
+function dictFor(lang: UiLangCode) {
+  if (lang === 'ru') return null;
+  let p = prepared.get(lang);
+  if (!p) {
+    const dict = UI_DICTIONARIES[lang] ?? {};
+    p = { dict, keys: sortedKeys(dict) };
+    prepared.set(lang, p);
+  }
+  return p;
+}
+
+/** Перевод вне React (для мест без хука). */
+export function translateUi(phrase: string, lang: UiLangCode = getUiLanguage()): string {
+  const p = dictFor(lang);
+  if (!p) return phrase;
+  return translatePhrase(phrase, p.dict, p.keys);
+}
+
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const { pilot, updatePilot } = useAuth();
-  const [ready, setReady] = useState(false);
-  const [learningLanguage, setLearningLanguage] = useState<string | null>(null);
-  const [interfaceLanguage, setInterfaceLanguage] = useState<string | null>(null);
-  const [learnOptions, setLearnOptions] = useState<LanguageOption[]>([]);
-  const [uiOptions, setUiOptions] = useState<LanguageOption[]>([]);
-  const [dictionary, setDictionary] = useState<Record<string, string>>({});
+  const interfaceLanguage = useSyncExternalStore(subscribeUiLanguage, getUiLanguage, getUiLanguage);
+  const [ready, setReady] = useState(isUiLanguageHydrated());
 
   useEffect(() => {
-    let alive = true;
-    setLearningLanguage(pilot?.learning_language ?? null);
-    /** Стартовый язык интерфейса — украинский; выбор можно сменить. */
-    setInterfaceLanguage('ru'); // MyLingoStar: интерфейс всегда на русском
-
-    void (async () => {
-      try {
-        const [learn, ui] = await Promise.all([learnLanguages(), uiLanguages()]);
-        if (!alive) return;
-        setLearnOptions(learn.languages);
-        setUiOptions(ui.languages);
-      } catch {
-        // Списки нужны только для экрана выбора; при ошибке покажем пустые.
-      } finally {
-        if (alive) setReady(true);
-      }
-    })();
-
-    return () => {
-      alive = false;
-    };
-  }, [pilot?.id, pilot?.learning_language, pilot?.interface_language]);
-
-  useEffect(() => {
-    let alive = true;
-    setDictionary({});
-    if (!interfaceLanguage) return;
-    void (async () => {
-      try {
-        const data = await uiDictionary(interfaceLanguage);
-        if (alive) setDictionary(data.strings);
-      } catch {
-        // Нет словаря — интерфейс остаётся на исходных подписях.
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [interfaceLanguage]);
-
-  /** Тап по флагу сразу переключает интерфейс: словарь подгружается, подписи меняются. */
-  const preview = useCallback((code: string) => {
-    setInterfaceLanguage(code);
+    if (isUiLanguageHydrated()) {
+      setReady(true);
+      return;
+    }
+    void loadSavedUiLanguage().finally(() => setReady(true));
   }, []);
 
-  const save = useCallback(async (choice: PilotLanguages) => {
-    const updated = await setPilotLanguages(choice);
-    const learning = updated.learning_language ?? choice.learning_language;
-    const ui = updated.interface_language ?? choice.interface_language;
-    setLearningLanguage(learning);
-    setInterfaceLanguage(ui);
-    // Профиль в AuthContext тоже должен видеть новый выбор: иначе следующее
-    // переключение уйдёт на сервер со старым языком из pilot.
-    updatePilot({ learning_language: learning, interface_language: ui });
-  }, [updatePilot]);
-
-  const keysByLength = useMemo(() => sortedKeys(dictionary), [dictionary]);
-  const t = useCallback(
-    (phrase: string) => translatePhrase(phrase, dictionary, keysByLength),
-    [dictionary, keysByLength],
+  const setInterfaceLanguage = useCallback(
+    (code: UiLangCode) => {
+      setUiLanguage(code);
+      if (pilot) {
+        void setPilotLanguages({
+          learning_language: getStudyLangCode(),
+          interface_language: code,
+        })
+          .then(() => updatePilot({ interface_language: code }))
+          .catch(() => undefined);
+      }
+    },
+    [pilot, updatePilot],
   );
+
+  const t = useCallback((phrase: string) => translateUi(phrase, interfaceLanguage), [interfaceLanguage]);
 
   const value = useMemo<LanguageValue>(
     () => ({
       ready,
-      needsSetup: ready && !!pilot && !learningLanguage,
-      learningLanguage,
       interfaceLanguage,
-      learnOptions,
-      uiOptions,
+      uiOptions: UI_LANGUAGES,
       t,
-      preview,
-      save,
+      setInterfaceLanguage,
     }),
-    [ready, pilot, learningLanguage, interfaceLanguage, learnOptions, uiOptions, t, preview, save],
+    [ready, interfaceLanguage, t, setInterfaceLanguage],
   );
 
   return <LanguageContext.Provider value={value}>{children}</LanguageContext.Provider>;
@@ -126,6 +103,17 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 
 export function useLanguage(): LanguageValue {
   const value = useContext(LanguageContext);
-  if (!value) throw new Error('useLanguage must be used inside LanguageProvider');
-  return value;
+  // Вне провайдера (например, в тестах) — безопасный запасной вариант.
+  const fallbackLang = useSyncExternalStore(subscribeUiLanguage, getUiLanguage, getUiLanguage);
+  const fallback = useMemo<LanguageValue>(
+    () => ({
+      ready: true,
+      interfaceLanguage: fallbackLang,
+      uiOptions: UI_LANGUAGES,
+      t: (phrase: string) => translateUi(phrase, fallbackLang),
+      setInterfaceLanguage: setUiLanguage,
+    }),
+    [fallbackLang],
+  );
+  return value ?? fallback;
 }

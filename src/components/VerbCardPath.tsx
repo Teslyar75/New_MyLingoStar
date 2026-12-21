@@ -5,7 +5,8 @@
  * Статусы времён агрегируются снизу вверх: время → глагол → набор «Глаголы» → урок → уровень.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/T';
 import * as Speech from 'expo-speech';
 
 import { LearningPath } from './LearningPath';

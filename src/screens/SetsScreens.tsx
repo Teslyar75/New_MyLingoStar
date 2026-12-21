@@ -4,11 +4,14 @@
  * фразовые глаголы, словообразование) и экраны наборов с быстрой сортировкой
  * свайпом «Знаю / Не знаю».
  */
+import { translateUi } from '../i18n/LanguageContext';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Text } from '../i18n/T';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import { LanguagePill } from '../components/LanguagePicker';
+import { UiLanguagePill } from '../components/UiLanguagePicker';
 import { PathScaffold } from '../components/PathScaffold';
 import { useStudyLanguage } from '../curriculum/languageStore';
 import { SwipeGrammarLesson } from '../components/SwipeGrammarLesson';
@@ -207,7 +210,12 @@ export function SetsHomeScreen({ navigation }: NativeStackScreenProps<FrequencyS
   return (
     <PathScaffold
       title="Наборы"
-      headerRight={<LanguagePill />}
+      headerRight={
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <LanguagePill />
+          <UiLanguagePill />
+        </View>
+      }
       crumbs={[{ label: 'Наборы' }]}
       offline={hub?.offline}
       onReconnect={() => {
@@ -489,7 +497,7 @@ function SetDetail({ navigation, kind, setKey, title, level, group, crumbLabel }
         style={s.search}
         value={query}
         onChangeText={setQuery}
-        placeholder="🔍 Поиск по слову или переводу"
+        placeholder={translateUi("🔍 Поиск по слову или переводу")}
         placeholderTextColor={colors.muted}
         autoCapitalize="none"
         autoCorrect={false}

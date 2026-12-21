@@ -14,8 +14,10 @@
  * повторяются, поиск повторяется без фильтра языка, а подборка по уровню берётся
  * из кураторской полки каталога.
  */
+import { translateUi } from '../i18n/LanguageContext';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Text } from '../i18n/T';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import { catalogCefr, catalogPopular, catalogSearch, importCatalogBook } from '../api/client';
@@ -362,7 +364,7 @@ export function FreeBooksScreen({
       <View style={s.search}>
         <TextInput
           style={s.input}
-          placeholder="Название, автор или источник"
+          placeholder={translateUi("Название, автор или источник")}
           placeholderTextColor={colors.muted}
           value={query}
           onChangeText={setQuery}

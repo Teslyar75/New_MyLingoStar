@@ -1,6 +1,7 @@
 /** Мелкие общие элементы интерфейса MyLingoStar. */
 import type { ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/T';
 
 import { colors, gap, shape, type as font, useSkinStyles } from '../theme';
 import { STATUS_COLORS, STATUS_LABELS } from '../curriculum/types';
