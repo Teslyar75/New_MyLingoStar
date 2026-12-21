@@ -62,7 +62,7 @@ if (-not $NoBackend) {
         $python = Join-Path $Backend '.venv\Scripts\python.exe'
         if (-not (Test-Path -LiteralPath $python)) { $python = 'python' }
         $apiHost = if ($Lan) { '0.0.0.0' } else { '127.0.0.1' }
-        $cmd = "`$env:STAMINA_REPO_ROOT='$DesktopRepo'; " +
+        $cmd = "`$env:DEV_PILOTS='George Orwell'; $env:STAMINA_REPO_ROOT='$DesktopRepo'; " +
                "`$env:DESKTOP_DATA_DIR='$(Join-Path $env:APPDATA 'Stamina')'; " +
                "`$env:VOSK_MODEL_DIR='$(Join-Path $DesktopRepo 'models')'; " +
                "`$env:ENGLISH_DATA_DIR='$(Join-Path $DesktopRepo 'stamina\english\data')'; " +

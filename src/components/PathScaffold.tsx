@@ -35,7 +35,7 @@ export function PathScaffold({
       <View style={s.header}>
         <View style={s.titleRow}>
           {onBack ? (
-            <Pressable onPress={onBack} style={s.back} hitSlop={8}>
+            <Pressable onPress={onBack} style={({ pressed }) => [s.back, pressed && { opacity: 0.7 }]} hitSlop={8}>
               <Text style={s.backText}>‹</Text>
             </Pressable>
           ) : null}
@@ -47,8 +47,17 @@ export function PathScaffold({
           {crumbs.map((c, i) => (
             <View key={`${c.label}-${i}`} style={s.crumbItem}>
               {i > 0 ? <Text style={s.crumbSep}>›</Text> : null}
-              <Pressable onPress={c.onPress} disabled={!c.onPress}>
-                <Text style={[s.crumb, c.onPress ? s.crumbLink : null]} numberOfLines={1}>
+              <Pressable
+                onPress={c.onPress}
+                disabled={!c.onPress}
+                hitSlop={6}
+                style={({ pressed }) => [
+                  s.crumbPill,
+                  c.onPress ? s.crumbPillLink : s.crumbPillCurrent,
+                  pressed && c.onPress ? { opacity: 0.75 } : null,
+                ]}
+              >
+                <Text style={[s.crumb, c.onPress ? s.crumbLink : s.crumbCurrent]} numberOfLines={1}>
                   {c.label}
                 </Text>
               </Pressable>
@@ -93,20 +102,37 @@ const makeStyles = () =>
       backgroundColor: colors.card,
       paddingHorizontal: 14,
       paddingTop: 8,
-      paddingBottom: 10,
+      paddingBottom: 12,
       borderBottomWidth: 1,
       borderBottomColor: colors.line,
-      gap: 6,
+      gap: 8,
     },
     titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    back: { paddingHorizontal: 6 },
-    backText: { color: colors.accent, fontSize: 30, lineHeight: 32 },
+    back: { minWidth: 36, minHeight: 36, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+    backText: { color: colors.accent, fontSize: 32, lineHeight: 34 },
     title: { color: colors.text, fontSize: 21, fontWeight: '800', flex: 1 },
-    crumbs: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
+    crumbs: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', rowGap: 8 },
     crumbItem: { flexDirection: 'row', alignItems: 'center' },
-    crumbSep: { color: colors.muted, marginHorizontal: 6 },
-    crumb: { color: colors.muted, fontSize: 13 },
-    crumbLink: { color: colors.accent, fontWeight: '600' },
+    crumbSep: { color: colors.muted, fontSize: 18, fontWeight: '700', marginHorizontal: 6 },
+    crumbPill: {
+      minHeight: 36,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 10,
+      justifyContent: 'center',
+      borderWidth: 1,
+    },
+    crumbPillLink: {
+      backgroundColor: colors.bg,
+      borderColor: colors.accent,
+    },
+    crumbPillCurrent: {
+      backgroundColor: 'transparent',
+      borderColor: colors.line,
+    },
+    crumb: { fontSize: 15, lineHeight: 20 },
+    crumbLink: { color: colors.accent, fontWeight: '700' },
+    crumbCurrent: { color: colors.text, fontWeight: '600' },
     content: { padding: 12, paddingBottom: 24, width: '100%', maxWidth: 760, alignSelf: 'center' },
     reconnect: { color: colors.accent, fontWeight: '700' },
     footer: {

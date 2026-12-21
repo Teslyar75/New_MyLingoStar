@@ -1,8 +1,8 @@
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { type BottomTabBarProps, createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 
 import { AuthProvider, useAuth } from './src/auth/AuthContext';
@@ -26,6 +26,13 @@ const Tab = createBottomTabNavigator<RootTabs>();
 const PathStack = createNativeStackNavigator<PathStackParams>();
 const FreqStack = createNativeStackNavigator<FrequencyStackParams>();
 const BasketStack = createNativeStackNavigator<BasketStackParams>();
+
+const TAB_GLYPHS: Record<string, string> = {
+  PathTab: '🛤️',
+  FrequencyTab: '🔢',
+  BasketTab: '🧺',
+  Profile: '👤',
+};
 
 function PathNavigator() {
   return (
@@ -60,8 +67,53 @@ function BasketNavigator() {
   );
 }
 
-function TabIcon({ glyph }: { glyph: string }) {
-  return <Text style={{ fontSize: 20 }}>{glyph}</Text>;
+function CustomTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
+  const insets = useSafeAreaInsets();
+  return (
+    <View
+      style={[
+        styles.tabBar,
+        {
+          backgroundColor: colors.card,
+          borderTopColor: colors.line,
+          paddingBottom: Math.max(insets.bottom, 10),
+        },
+      ]}
+    >
+      {state.routes.map((route, index) => {
+        const { options } = descriptors[route.key];
+        const label = typeof options.title === 'string' ? options.title : route.name;
+        const focused = state.index === index;
+        const glyph = TAB_GLYPHS[route.name] ?? '•';
+        const onPress = () => {
+          const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
+          if (!focused && !event.defaultPrevented) {
+            navigation.navigate(route.name);
+          }
+        };
+        return (
+          <Pressable
+            key={route.key}
+            accessibilityRole="button"
+            accessibilityState={focused ? { selected: true } : {}}
+            onPress={onPress}
+            style={({ pressed }) => [styles.tabItem, pressed && { opacity: 0.7 }]}
+          >
+            <Text style={styles.tabGlyph}>{glyph}</Text>
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.tabLabel,
+                { color: focused ? colors.accent : colors.muted, fontWeight: focused ? '700' : '600' },
+              ]}
+            >
+              {label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
 }
 
 function MainTabs() {
@@ -71,22 +123,17 @@ function MainTabs() {
   return (
     <Tab.Navigator
       key={skin.id}
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: colors.accent,
-        tabBarInactiveTintColor: colors.muted,
-        tabBarStyle: { backgroundColor: colors.card, borderTopColor: colors.line },
-        tabBarLabelStyle: { fontSize: 13, fontWeight: '600' },
-      }}
+      tabBar={(props) => <CustomTabBar {...props} />}
+      screenOptions={{ headerShown: false }}
     >
-      <Tab.Screen name="PathTab" component={PathNavigator} options={{ title: 'Путь', tabBarIcon: () => <TabIcon glyph="🛤️" /> }} />
-      <Tab.Screen name="FrequencyTab" component={FrequencyNavigator} options={{ title: 'Частота', tabBarIcon: () => <TabIcon glyph="🔢" /> }} />
+      <Tab.Screen name="PathTab" component={PathNavigator} options={{ title: 'Путь' }} />
+      <Tab.Screen name="FrequencyTab" component={FrequencyNavigator} options={{ title: 'Частота' }} />
       <Tab.Screen
         name="BasketTab"
         component={BasketNavigator}
-        options={{ title: teacher ? 'Корзина ДЗ' : 'Задания', tabBarIcon: () => <TabIcon glyph="🧺" /> }}
+        options={{ title: teacher ? 'Корзина ДЗ' : 'Задания' }}
       />
-      <Tab.Screen name="Profile" component={ProfileScreen} options={{ title: 'Профиль', tabBarIcon: () => <TabIcon glyph="👤" /> }} />
+      <Tab.Screen name="Profile" component={ProfileScreen} options={{ title: 'Профиль' }} />
     </Tab.Navigator>
   );
 }
@@ -135,4 +182,25 @@ export default function App() {
 
 const styles = StyleSheet.create({
   loading: { flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' },
+  tabBar: {
+    flexDirection: 'row',
+    borderTopWidth: 1,
+    paddingTop: 8,
+    paddingHorizontal: 6,
+  },
+  tabItem: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 4,
+    gap: 3,
+  },
+  tabGlyph: {
+    fontSize: 20,
+    lineHeight: 24,
+  },
+  tabLabel: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
 });
