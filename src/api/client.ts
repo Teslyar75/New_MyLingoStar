@@ -431,6 +431,24 @@ export const setVerbMark = (lemma: string, mark: WordMark) =>
     '/api/english/verbs/mark',
     { lemma, mark },
   );
+export type VerbConjugationMode = 'affirmative' | 'negative' | 'question';
+
+/** GET /api/english/verbs/{lemma}/conjugation — 12 времён × 5 лиц × 3 формы. */
+export type VerbConjugation = {
+  verb: VerbSummary;
+  forms: { v1: string; s: string; v2: string; v3: string; ing: string };
+  irregular?: string[];
+  tenses: Array<{ key: string; en: string; ru: string }>;
+  persons: Array<{ key: string; pronoun: string; label: string }>;
+  tables: Record<VerbConjugationMode, Record<string, Record<string, string>>>;
+};
+
+export const englishVerbConjugation = (lemma: string) =>
+  apiGet<VerbConjugation>(`/api/english/verbs/${encodeURIComponent(lemma)}/conjugation`);
+export const getVerbScores = () => apiGet<{ scores: Record<string, number> }>('/api/english/verbs/scores');
+export const saveVerbScore = (lemma: string, tense: string, score: number) =>
+  apiPost<{ score_key: string; best_score: number; passed: boolean }>('/api/english/verbs/score', { lemma, tense, score });
+
 export const englishVerb = (lemma: string) =>
   apiGet<{ verb: VerbSummary; tenses: VerbTense[] }>(
     `/api/english/verbs/${encodeURIComponent(lemma)}`,

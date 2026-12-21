@@ -17,7 +17,7 @@ import { Button, Card, Chip, Notice } from '../ui/kit';
 
 type Props = NativeStackScreenProps<PathStackParams, 'TeacherLessonBasket'>;
 
-const BLOCK_ORDER: BlockKind[] = ['words', 'frequency', 'grammar', 'phrasal', 'formation'];
+const BLOCK_ORDER: BlockKind[] = ['words', 'frequency', 'grammar', 'verbs', 'phrasal', 'formation'];
 
 export function TeacherLessonBasketScreen({ navigation }: Props) {
   const s = useSkinStyles(makeStyles);
@@ -178,6 +178,11 @@ export function TeacherLessonBasketScreen({ navigation }: Props) {
                   <View style={{ flex: 1 }}>
                     <Text style={[s.entryLabel, (!e.included || !on) && s.off]}>{e.item.label}</Text>
                     {e.item.translation ? <Text style={s.muted}>{e.item.translation}</Text> : null}
+                    {e.item.kind === 'verb' ? (
+                      <Text style={s.muted}>
+                        {e.item.irregular ? 'Неправильный' : 'Правильный'} · {[e.item.lemma ?? e.item.label, e.item.v2 || '—', e.item.v3 || '—'].join(' – ')}
+                      </Text>
+                    ) : null}
                   </View>
                   {e.extra ? <Text style={s.extra}>добавлено</Text> : null}
                 </Pressable>
@@ -208,7 +213,7 @@ export function TeacherLessonBasketScreen({ navigation }: Props) {
         style={s.input}
         value={query}
         onChangeText={setQuery}
-        placeholder={poolLoading ? 'Загружаем набор…' : 'Поиск слова, фразового глагола, правила…'}
+        placeholder={poolLoading ? 'Загружаем набор…' : 'Поиск слова, глагола, фразового глагола, правила…'}
         placeholderTextColor={colors.muted}
       />
       {found.map((p) => (

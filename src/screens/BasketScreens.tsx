@@ -135,6 +135,22 @@ function practiceItemToPath(it: PracticeItem): PathItem {
       examples: [],
     };
   }
+  if (it.type === 'verb') {
+    const lemma = (it.source_id || it.label || '').trim().toLowerCase();
+    const meta = it.meta ?? {};
+    const parts = (it.detail ?? '').split(' · ');
+    return {
+      key: `v:${lemma}`,
+      kind: 'verb',
+      lemma,
+      sourceId: lemma,
+      label: lemma,
+      translation: parts[0] || undefined,
+      v2: typeof meta.v2 === 'string' && meta.v2 ? meta.v2 : undefined,
+      v3: typeof meta.v3 === 'string' && meta.v3 ? meta.v3 : undefined,
+      examples: [],
+    };
+  }
   return {
     key: it.word_id ? `w:${it.word_id}` : `hw:${it.key}`,
     kind: 'word',
@@ -179,11 +195,12 @@ export function TaskDetailScreen({ navigation, route }: NativeStackScreenProps<B
       expanded:
         openKey === it.key ? (
           <View style={{ gap: 8 }}>
-            {p.kind === 'word' || p.kind === 'grammar' ? (
+            {p.kind === 'word' || p.kind === 'grammar' || p.kind === 'verb' ? (
+
               <Button
                 small
                 kind="secondary"
-                title="Открыть карточку с примерами"
+                title={p.kind === 'verb' ? 'Открыть глагол: 12 времён' : 'Открыть карточку с примерами'}
                 onPress={() => {
                   registerItem(p);
                   navigation.navigate('WordCardPath', { itemKey: p.key, taskId: task?.id });

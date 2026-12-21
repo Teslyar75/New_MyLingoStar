@@ -27,6 +27,10 @@ function subtitleFor(item: PathItem): string {
   if (item.kind === 'word') {
     return [item.translation, item.ipa, item.freqTag].filter(Boolean).join(' · ');
   }
+  if (item.kind === 'verb') {
+    const forms = [item.lemma ?? item.label, item.v2 || '—', item.v3 || '—'].join(' – ');
+    return [item.translation, `${item.irregular ? 'Неправильный' : 'Правильный'}: ${forms}`, item.cefr].filter(Boolean).join(' · ');
+  }
   if (item.kind === 'phrasal') return [item.translation, item.level ? `уровень ${item.level}` : ''].filter(Boolean).join(' · ');
   if (item.kind === 'formation') return [item.translation, item.detail].filter(Boolean).join(' · ');
   return [item.detail, item.level ? `уровень ${item.level}` : ''].filter(Boolean).join(' · ');
@@ -97,6 +101,14 @@ export function SetPathScreen({ navigation, route }: Props) {
       title: r.item.label,
       subtitle: subtitleFor(r.item),
       info: itemStatus(r.item),
+      badges:
+        r.item.kind === 'verb' ? (
+          <View style={[s.badge, r.item.irregular ? s.badgeIrr : null]}>
+            <Text style={[s.badgeText, r.item.irregular ? s.badgeIrrText : null]}>
+              {r.item.irregular ? 'Неправильный' : 'Правильный'} · 12 времён
+            </Text>
+          </View>
+        ) : undefined,
       highlight: nextItem?.key === r.item.key,
       onPress: () => openItem(r.item),
     };
@@ -141,4 +153,8 @@ const makeStyles = () =>
   StyleSheet.create({
     filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
     muted: { color: colors.muted, marginBottom: 8 },
+    badge: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, backgroundColor: colors.cardAlt },
+    badgeText: { color: colors.muted, fontSize: 12, fontWeight: '700' },
+    badgeIrr: { backgroundColor: '#FDECC8' },
+    badgeIrrText: { color: '#9A5B00' },
   });

@@ -68,7 +68,9 @@ export function LessonPathScreen({ navigation, route }: Props) {
     id: b.id,
     marker: BLOCK_ICONS[b.kind],
     title: `${i + 1}. ${b.title}`,
-    subtitle: b.kind === 'grammar' ? `${plural(b.items.length, 'пункт', 'пункта', 'пунктов')} грамматики` : plural(b.items.length, 'карточка', 'карточки', 'карточек') + (b.kind === 'frequency' ? ' · по рангу частотности' : ''),
+    subtitle: b.kind === 'grammar' ? `${plural(b.items.length, 'пункт', 'пункта', 'пунктов')} грамматики` : b.kind === 'verbs'
+        ? `${plural(b.items.length, 'глагол', 'глагола', 'глаголов')} · спряжение по 12 временам`
+        : plural(b.items.length, 'карточка', 'карточки', 'карточек') + (b.kind === 'frequency' ? ' · по рангу частотности' : ''),
     info: blockStatus(b),
     highlight: next?.id === b.id,
     onPress: () => openBlock(b),

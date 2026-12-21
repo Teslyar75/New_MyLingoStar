@@ -8,6 +8,7 @@
  * - фразовые глаголы и словообразование → type 'grammar' с ПУСТЫМ source_id
  *   (сервер проверяет source_id только когда он не пуст) и meta.mls_kind,
  *   meta.mls_id. Ключ пункта на сервере = grammar::<label>, поэтому подписи уникальны.
+ * - глаголы (12 времён) → type 'verb', source_id = инфинитив (сервер проверяет, что такой глагол есть).
  * Плюс метка урока [MLS:<lessonId>] в начале примечания (note ≤ 400 символов).
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
@@ -67,6 +68,7 @@ const ALL_BLOCKS: Record<BlockKind, boolean> = {
   grammar: true,
   phrasal: true,
   formation: true,
+  verbs: true,
 };
 
 export const LESSON_MARK = /\[MLS:([^\]]+)\]/;
@@ -95,6 +97,15 @@ export function packBasket(draft: BasketDraft): { items: PracticeItemInput[]; sk
         label: `Фразовый глагол: ${it.label}`,
         detail: it.translation ?? '',
         meta: { mls_kind: 'phrasal', mls_id: it.sourceId ?? it.key },
+      };
+    } else if (it.kind === 'verb') {
+      const lemma = (it.lemma ?? it.label).trim().toLowerCase();
+      out = {
+        type: 'verb',
+        source_id: lemma,
+        label: lemma,
+        detail: [it.translation, it.detail].filter(Boolean).join(' · '),
+        meta: { mls_kind: 'verb', v2: it.v2 ?? '', v3: it.v3 ?? '' },
       };
     } else if (it.kind === 'formation') {
       out = {
@@ -130,7 +141,12 @@ export function LessonBasketProvider({ children }: { children: ReactNode }) {
     void kvGet(draftKey).then((raw) => {
       if (!alive) return;
       try {
-        setDraft(raw ? (JSON.parse(raw) as BasketDraft) : null);
+        if (!raw) setDraft(null);
+        else {
+          const parsed = JSON.parse(raw) as BasketDraft;
+          // Черновики, сохранённые до появления блока глаголов.
+          setDraft({ ...parsed, blocks: { ...ALL_BLOCKS, ...(parsed.blocks ?? {}) } });
+        }
       } catch {
         setDraft(null);
       }

@@ -12,8 +12,16 @@ import type { Lesson, LessonBlock, LevelCurriculum, NodeStatus, PathItem } from 
 
 export const PASS_SCORE = 80;
 export const REVIEW_AFTER_DAYS = 7;
+export const VERB_TENSE_COUNT = 12;
 
-export type ExampleProgress = { best: number; last: number; attempts: number; at: number };
+export type ExampleProgress = {
+  best: number;
+  last: number;
+  attempts: number;
+  at: number;
+  /** Ручная отметка кнопками «Знаю» / «Повторить» (времена глаголов). */
+  manual?: 'known' | 'review';
+};
 export type ItemProgress = {
   examples: Record<number, ExampleProgress>;
   /** Лучшая оценка произношения самого слова/фразы (режим «слово»). */
@@ -92,6 +100,16 @@ export function setItemKnown(itemKey: string, known: boolean) {
   emit();
 }
 
+/** Ручная отметка примера/времени: «Знаю» → изучено, «Повторить» → повторить. */
+export function setExampleManual(itemKey: string, index: number, manual: 'known' | 'review' | undefined) {
+  const e = entry(itemKey);
+  const prev = e.examples[index] ?? { best: 0, last: 0, attempts: 0, at: Date.now() };
+  e.examples[index] = { ...prev, manual, at: Date.now() };
+  e.at = Date.now();
+  persist();
+  emit();
+}
+
 export function getItemProgress(itemKey: string): ItemProgress | undefined {
   return store[itemKey];
 }
@@ -119,6 +137,8 @@ const DAY = 24 * 3600 * 1000;
 
 export function exampleStatus(itemKey: string, index: number): StatusInfo {
   const p = store[itemKey]?.examples[index];
+  if (p?.manual === 'known') return { status: 'mastered', pct: 100, done: 1, total: 1 };
+  if (p?.manual === 'review') return { status: 'needs_review', pct: p.best, done: 0, total: 1 };
   if (!p || p.attempts === 0) return { status: 'not_started', pct: 0, done: 0, total: 1 };
   if (p.best >= PASS_SCORE) {
     const stale = Date.now() - p.at > REVIEW_AFTER_DAYS * DAY && p.last < PASS_SCORE;
@@ -165,6 +185,23 @@ export function itemStatus(item: PathItem): StatusInfo {
     return { status: 'needs_review', pct: p.wordBest, done: 0, total: 1 };
   }
   const ex = Object.values(p?.examples ?? {});
+  if (item.kind === 'verb') {
+    // Дорожка времён: 12 узлов. Сохранённые оценки/отметки времён агрегируются снизу вверх,
+    // даже если карточка глагола ещё не открывалась в этой сессии (список урока).
+    const slots = Math.max(VERB_TENSE_COUNT, ...Object.keys(p?.examples ?? {}).map((k) => Number(k) + 1));
+    const children = Array.from({ length: slots }, (_, i) => exampleStatus(item.key, i));
+    const agg = aggregate(children);
+    if (agg.status !== 'not_started') return agg;
+    if (p?.wordBest !== undefined) {
+      return p.wordBest >= PASS_SCORE
+        ? { status: 'in_progress', pct: 50, done: 0, total: slots }
+        : { status: 'needs_review', pct: p.wordBest, done: 0, total: slots };
+    }
+    if (p?.known) return { status: 'mastered', pct: 100, done: slots, total: slots };
+    if (item.verbMark === 'unknown') return { status: 'needs_review', pct: 0, done: 0, total: slots };
+    if (item.verbMark === 'known' || item.serverKnown) return { status: 'in_progress', pct: 50, done: 0, total: slots };
+    return { status: 'not_started', pct: 0, done: 0, total: slots };
+  }
   if (ex.length) {
     return aggregate(
       ex.map((e) =>

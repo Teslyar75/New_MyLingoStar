@@ -23,9 +23,9 @@ export function baseLevel(level: LevelId): 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C
 
 export type Example = { en: string; ru?: string };
 
-export type ItemKind = 'word' | 'phrasal' | 'formation' | 'grammar';
+export type ItemKind = 'word' | 'phrasal' | 'formation' | 'grammar' | 'verb';
 
-/** Одна карточка на дорожке набора: слово, фразовый глагол, правило или пункт грамматики. */
+/** Одна карточка на дорожке набора: слово, фразовый глагол, правило, пункт грамматики или глагол (12 времён). */
 export type PathItem = {
   /** Стабильный ключ прогресса: w:<id|slug>, p:<entry>, f:<entry>, g:<lesson>:<n>. */
   key: string;
@@ -49,9 +49,26 @@ export type PathItem = {
   /** id источника: entry_id фразового/словообразования или id урока грамматики. */
   sourceId?: string;
   grammarSource?: 'murphy' | 'advanced';
+  // --- Глаголы (kind === 'verb') ---
+  /** Инфинитив (V1). */
+  lemma?: string;
+  /** V2 / V3 как отдаёт сервер (может быть «was/were»). */
+  v2?: string;
+  v3?: string;
+  /** Форма 3 л. ед. ч. и -ing. */
+  s?: string;
+  ing?: string;
+  /** Настоящий неправильный глагол (серверный флаг irregular всегда true, поэтому считаем по формам). */
+  irregular?: boolean;
+  cefr?: string;
+  /** Отметка сервера по глаголу: «known» / «unknown». */
+  verbMark?: '' | 'known' | 'unknown';
 };
 
-export type BlockKind = 'words' | 'frequency' | 'grammar' | 'phrasal' | 'formation';
+export type BlockKind = 'words' | 'frequency' | 'grammar' | 'phrasal' | 'formation' | 'verbs';
+
+/** Набор урока (то же, что BlockKind). */
+export type SetKind = BlockKind;
 
 export const BLOCK_TITLES: Record<BlockKind, string> = {
   words: 'Слова темы',
@@ -59,6 +76,7 @@ export const BLOCK_TITLES: Record<BlockKind, string> = {
   grammar: 'Грамматика',
   phrasal: 'Фразовые глаголы',
   formation: 'Словообразование',
+  verbs: 'Глаголы (12 времён)',
 };
 
 export const BLOCK_ICONS: Record<BlockKind, string> = {
@@ -67,6 +85,7 @@ export const BLOCK_ICONS: Record<BlockKind, string> = {
   grammar: '📐',
   phrasal: '🔗',
   formation: '🧩',
+  verbs: '🔀',
 };
 
 export type LessonBlock = {

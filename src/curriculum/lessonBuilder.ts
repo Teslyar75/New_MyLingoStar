@@ -2,18 +2,22 @@
  * Генератор уроков A1–C2.
  *
  * Урок = тематический блок слов уровня CEFR + частотные слова этих же слов +
- * грамматика (Мёрфи / Advanced) + фразовые глаголы + словообразование уровня.
+ * грамматика (Мёрфи / Advanced) + глаголы (спряжение по 12 временам) + фразовые глаголы +
+ * словообразование уровня.
  * A1–B2 делятся по темам из данных CEFR (`topic`), C1–C2 (и слова без темы)
  * режутся на уроки по 25–35 слов с названиями из открытой программы.
  */
 import type { GrammarLessonRow } from '../api/client';
 import { loadLevelSource, type CefrWord, type LevelSource } from './contentApi';
+import { demoVerbs, loadAllVerbs, loadVerbMarks, verbToItem, verbsForLevel } from './verbsApi';
 import { OPEN_TOPICS, POS_TOPICS, TOPIC_GRAMMAR_HINTS, posTopicTitle } from './openCurriculum';
 import type { Lesson, LessonBlock, LevelCurriculum, LevelId, PathItem } from './types';
 import { LEVEL_TITLES, baseLevel, freqTagForRank } from './types';
 
 const TARGET_LESSON_SIZE = 30;
 const MIN_TOPIC_SIZE = 8;
+/** Сколько глаголов кладём в урок (если глаголов уровня хватает). */
+const VERBS_PER_LESSON = 6;
 
 function wordItem(w: CefrWord, level: LevelId): PathItem {
   return {
@@ -140,6 +144,26 @@ function pickGrammar(draft: Draft, pool: GrammarLessonRow[], cursor: number, n: 
   return { items: picked.map(grammarItem), cursor: c };
 }
 
+/**
+ * Глаголы урока i из n: подряд идущие куски по частотности; если глаголов меньше,
+ * чем 5 на урок, берём «окно» из 5–6 глаголов со сдвигом (глагол может повториться
+ * в соседнем уроке — прогресс у него общий по ключу v:<lemma>).
+ */
+function verbsForLesson(pool: PathItem[], n: number, i: number): PathItem[] {
+  if (!n || !pool.length) return [];
+  if (pool.length >= n * 5) {
+    const size = Math.min(8, Math.ceil(pool.length / n));
+    const start = Math.floor((i * pool.length) / n);
+    const end = Math.min(pool.length, Math.max(start + size, Math.floor(((i + 1) * pool.length) / n)));
+    return pool.slice(start, Math.min(end, start + 8));
+  }
+  const size = Math.min(pool.length, VERBS_PER_LESSON);
+  const start = Math.floor((i * pool.length) / n);
+  const out: PathItem[] = [];
+  for (let k = 0; k < size; k += 1) out.push(pool[(start + k) % pool.length]);
+  return out;
+}
+
 function distribute<T>(all: T[], lessons: number, i: number): T[] {
   if (!lessons) return [];
   return all.filter((_, k) => k % lessons === i);
@@ -151,6 +175,7 @@ export function buildLevel(src: LevelSource): LevelCurriculum {
   let grammar: PathItem[][] = [];
   let phrasalAll: PathItem[] = [];
   let formationAll: PathItem[] = [];
+  let verbsAll: PathItem[] = [];
 
   if (src.offline && src.demo) {
     const byTopic = new Map<string, PathItem[]>();
@@ -163,6 +188,7 @@ export function buildLevel(src: LevelSource): LevelCurriculum {
     grammar = drafts.map((_, i) => (i === 0 ? src.demo!.grammar : src.demo!.grammar.slice(0, 1)));
     phrasalAll = src.demo.phrasal;
     formationAll = src.demo.formation;
+    verbsAll = src.verbs ?? [];
   } else {
     drafts = splitIntoLessons(level, src.words.map((w) => wordItem(w, level)));
     const pool = grammarPool(level, src.grammar);
@@ -190,6 +216,7 @@ export function buildLevel(src: LevelSource): LevelCurriculum {
           examples: (e.examples ?? []).map((x) => ({ en: x.en, ru: x.ru })),
         })),
     );
+    verbsAll = src.verbs ?? [];
     formationAll = (src.formation?.entries ?? [])
       .filter((e) => (e.level || '').toUpperCase() === base)
       .map<PathItem>((e) => ({
@@ -218,6 +245,7 @@ export function buildLevel(src: LevelSource): LevelCurriculum {
       { id: `${id}:words`, kind: 'words', title: 'Слова темы', items: d.words },
       { id: `${id}:frequency`, kind: 'frequency', title: 'Частотные слова урока', items: freq.length ? freq : d.words },
       { id: `${id}:grammar`, kind: 'grammar', title: 'Грамматика', items: grammar[i] ?? [] },
+      { id: `${id}:verbs`, kind: 'verbs', title: 'Глаголы (12 времён)', items: verbsForLesson(verbsAll, n, i) },
       { id: `${id}:phrasal`, kind: 'phrasal', title: 'Фразовые глаголы', items: distribute(phrasalAll, n, i) },
       { id: `${id}:formation`, kind: 'formation', title: 'Словообразование', items: distribute(formationAll, n, i) },
     ];
@@ -233,7 +261,22 @@ export function getLevelCurriculum(level: LevelId, force = false): Promise<{ cur
   if (force) built.delete(level);
   let p = built.get(level);
   if (!p) {
-    p = loadLevelSource(level, force).then((src) => ({ curriculum: buildLevel(src), offline: src.offline }));
+    p = loadLevelSource(level, force)
+      .then(async (src) => {
+        let verbs: PathItem[] = [];
+        const marks = await loadVerbMarks(force).catch(() => ({}) as Record<string, 'known' | 'unknown'>);
+        if (src.offline && src.demo) {
+          verbs = demoVerbs(level).map((v) => verbToItem(v, level, marks));
+        } else {
+          try {
+            const cat = await loadAllVerbs(force);
+            verbs = verbsForLevel(cat.verbs, level).map((v) => verbToItem(v, level, marks));
+          } catch {
+            verbs = [];
+          }
+        }
+        return { curriculum: buildLevel({ ...src, verbs }), offline: src.offline };
+      });
     built.set(level, p);
   }
   return p;

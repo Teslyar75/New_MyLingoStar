@@ -42,6 +42,8 @@ export type LevelSource = {
   phrasal: PhrasalVerbsResponse | null;
   formation: WordFormationResponse | null;
   demo?: ReturnType<typeof demoLevel>;
+  /** Глаголы уровня для блока «Глаголы (12 времён)» (заполняет lessonBuilder). */
+  verbs?: PathItem[];
 };
 
 const TIMEOUT_MS = 8000;
@@ -81,7 +83,7 @@ async function loadAllCefr(level: LevelId): Promise<{ words: CefrWord[]; unlocke
   const limit = 120;
   let unlocked = true;
   let hint: string | undefined;
-  for (let guard = 0; guard < 40; guard += 1) {
+  for (let guard = 0; guard < 200; guard += 1) {
     const page = await withTimeout(englishCefrLevel(level, { offset, limit, mark: 'all' }));
     if (page.unlocked === false) {
       unlocked = false;
@@ -91,7 +93,7 @@ async function loadAllCefr(level: LevelId): Promise<{ words: CefrWord[]; unlocke
     const chunk = (page.words ?? []) as CefrWord[];
     words.push(...chunk);
     offset += chunk.length;
-    if (chunk.length === 0 || offset >= (page.total ?? 0) || chunk.length < limit) break;
+    if (chunk.length === 0 || (page.total != null && offset >= page.total)) break;
   }
   return { words, unlocked, hint };
 }
@@ -217,7 +219,7 @@ export async function loadFrequencySet(
         });
       }
       offset += rows.length;
-      if (rows.length < limit || offset >= total) break;
+      if (rows.length === 0 || (total > 0 && offset >= total)) break;
     }
     if (items.length === 0) throw new Error('empty');
     return { items, offline: false, total };

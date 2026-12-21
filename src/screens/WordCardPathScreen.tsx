@@ -9,6 +9,7 @@ import * as Speech from 'expo-speech';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import { grammarLesson } from '../api/client';
+import { VerbCardPath } from '../components/VerbCardPath';
 import { PronunciationCheck } from '../components/PronunciationCheck';
 import { LearningPath } from '../components/LearningPath';
 import type { PathNode } from '../components/LearningPath';
@@ -36,6 +37,7 @@ const KIND_RU: Record<PathItem['kind'], string> = {
   phrasal: 'Фразовый глагол',
   formation: 'Словообразование',
   grammar: 'Грамматика',
+  verb: 'Глагол',
 };
 
 export function WordCardPathScreen({ navigation, route }: Props) {
@@ -134,6 +136,42 @@ export function WordCardPathScreen({ navigation, route }: Props) {
       /* no speech */
     }
   };
+
+  if (item?.kind === 'verb') {
+    return (
+      <PathScaffold
+        title={item.label}
+        crumbs={[
+          { label: 'Путь', onPress: () => navigation.navigate('LevelPath') },
+          ...(level ? [{ label: level, onPress: () => navigation.navigate('LevelPath') }] : []),
+          ...(level && lessonId
+            ? [{ label: `Урок ${lessonId.split('-L')[1] ?? ''}`, onPress: () => navigation.navigate('LessonPath', { level, lessonId }) }]
+            : []),
+          ...(level && lessonId && route.params.blockId
+            ? [
+                {
+                  label: 'Глаголы (12 времён)',
+                  onPress: () => navigation.navigate('SetPath', { level, lessonId, blockId: route.params.blockId ?? '' }),
+                },
+              ]
+            : []),
+          { label: item.label },
+        ]}
+        onBack={() => navigation.goBack()}
+        continueLabel={nextSibling ? `▶ Следующий глагол · ${nextSibling.label}` : '✓ К списку глаголов'}
+        onContinue={
+          nextSibling
+            ? () => {
+                registerItem(nextSibling, { siblings: ctx?.siblings, block: ctx?.block, level: ctx?.level, lessonId: ctx?.lessonId });
+                navigation.replace('WordCardPath', { level, lessonId, blockId: route.params.blockId, itemKey: nextSibling.key, taskId });
+              }
+            : () => navigation.goBack()
+        }
+      >
+        <VerbCardPath item={item} taskId={taskId} />
+      </PathScaffold>
+    );
+  }
 
   const nextExample = examples.findIndex((_, i) => exampleStatus(itemKey, i).status !== 'mastered');
   const status = item ? itemStatus(item) : null;
