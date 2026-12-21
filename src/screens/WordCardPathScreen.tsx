@@ -237,14 +237,14 @@ export function WordCardPathScreen({ navigation, route }: Props) {
         <View style={s.card}>
           <Text style={s.kind}>{KIND_RU[item.kind]}</Text>
           <View style={s.wordRow}>
-            <Text style={s.word}>{item.label}</Text>
+            <Text scaleKind="text" style={s.word}>{item.label}</Text>
             <Pressable onPress={() => speak(item.kind === 'formation' ? item.label.split('→').pop()!.trim() : item.label)} hitSlop={8}>
               <Text style={s.speak}>🔊</Text>
             </Pressable>
           </View>
-          {item.ipa ? <Text style={s.ipa}>{item.ipa}</Text> : null}
-          {item.translation ? <Text style={s.translation}>{item.translation}</Text> : null}
-          {item.detail && item.kind !== 'word' ? <Text style={s.detail}>{item.detail}</Text> : null}
+          {item.ipa ? <Text scaleKind="text" style={s.ipa}>{item.ipa}</Text> : null}
+          {item.translation ? <Text scaleKind="text" style={s.translation}>{item.translation}</Text> : null}
+          {item.detail && item.kind !== 'word' ? <Text scaleKind="text" style={s.detail}>{item.detail}</Text> : null}
           <View style={s.tags}>
             {item.freqTag ? (
               <View style={s.tag}>
@@ -266,7 +266,7 @@ export function WordCardPathScreen({ navigation, route }: Props) {
           {grammarInfo.length ? (
             <View style={s.theory}>
               {grammarInfo.slice(0, 4).map((t, i) => (
-                <Text key={i} style={s.theoryText}>
+                <Text key={i} scaleKind="text" style={s.theoryText}>
                   • {t}
                 </Text>
               ))}
@@ -305,7 +305,7 @@ export function WordCardPathScreen({ navigation, route }: Props) {
           {examples.length === 0 ? (
             <Notice text="Для этой карточки нет примеров предложений. Проверьте произношение самой карточки выше." />
           ) : (
-            <LearningPath nodes={nodes} />
+            <LearningPath nodes={nodes} studyText />
           )}
         </View>
       ) : null}

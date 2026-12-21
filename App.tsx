@@ -35,6 +35,7 @@ import { TeacherLessonBasketScreen } from './src/screens/TeacherLessonBasketScre
 import { WordCardPathScreen } from './src/screens/WordCardPathScreen';
 import { colors, useSkin } from './src/theme';
 import { SkinProvider } from './src/theme/SkinContext';
+import { FontScaleProvider } from './src/theme/fontScaleStore';
 
 const Tab = createBottomTabNavigator<RootTabs>();
 const PathStack = createNativeStackNavigator<PathStackParams>();
@@ -193,6 +194,7 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <SkinProvider>
+      <FontScaleProvider>
         <AuthProvider>
           <LanguageProvider>
             <StudyLanguageProvider>
@@ -205,6 +207,7 @@ export default function App() {
           </LanguageProvider>
         </AuthProvider>
         <AppStatusBar />
+      </FontScaleProvider>
       </SkinProvider>
     </SafeAreaProvider>
   );

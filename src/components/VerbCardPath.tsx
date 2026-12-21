@@ -54,7 +54,7 @@ function FormsTable({ tense, persons }: { tense: VerbTenseDetail; persons: Array
             {persons.map((p) =>
               r.data[p.key] ? (
                 <Pressable key={p.key} onPress={() => speak(r.data[p.key])} style={s.cell}>
-                  <Text style={s.cellText}>{r.data[p.key]}</Text>
+                  <Text scaleKind="text" style={s.cellText}>{r.data[p.key]}</Text>
                 </Pressable>
               ) : null,
             )}
@@ -131,7 +131,7 @@ export function VerbCardPath({
           expanded: isOpen ? (
             <View style={s.check}>
               <View style={s.formRow}>
-                <Text style={s.formText}>{t.form}</Text>
+                <Text scaleKind="text" style={s.formText}>{t.form}</Text>
                 <Pressable onPress={() => speak(t.form)} hitSlop={8}>
                   <Text style={s.speak}>🔊</Text>
                 </Pressable>
@@ -140,12 +140,12 @@ export function VerbCardPath({
               {t.example?.en ? (
                 <View style={s.example}>
                   <View style={s.formRow}>
-                    <Text style={s.exampleEn}>{t.example.en}</Text>
+                    <Text scaleKind="text" style={s.exampleEn}>{t.example.en}</Text>
                     <Pressable onPress={() => speak(t.example!.en)} hitSlop={8}>
                       <Text style={s.speakSmall}>🔊</Text>
                     </Pressable>
                   </View>
-                  {t.example.ru ? <Text style={s.exampleRu}>{t.example.ru}</Text> : null}
+                  {t.example.ru ? <Text scaleKind="text" style={s.exampleRu}>{t.example.ru}</Text> : null}
                 </View>
               ) : null}
               <PronunciationCheck
@@ -192,7 +192,7 @@ export function VerbCardPath({
                 <Text style={s.speakSmall}>🔊</Text>
               </Pressable>
               {t.example?.en ? (
-                <Text style={s.quickExample} numberOfLines={2}>
+                <Text scaleKind="text" style={s.quickExample} numberOfLines={2}>
                   {t.example.en}
                 </Text>
               ) : null}
@@ -219,13 +219,13 @@ export function VerbCardPath({
       <View style={s.card}>
         <Text style={s.kind}>Глагол · спряжение по 12 временам</Text>
         <View style={s.wordRow}>
-          <Text style={s.word}>{lemma}</Text>
+          <Text scaleKind="text" style={s.word}>{lemma}</Text>
           <Pressable onPress={() => speak(lemma)} hitSlop={8}>
             <Text style={s.speak}>🔊</Text>
           </Pressable>
         </View>
-        {item.ipa || detail?.verb.ipa ? <Text style={s.ipa}>{detail?.verb.ipa || item.ipa}</Text> : null}
-        {item.translation || detail?.verb.ru ? <Text style={s.translation}>{detail?.verb.ru || item.translation}</Text> : null}
+        {item.ipa || detail?.verb.ipa ? <Text scaleKind="text" style={s.ipa}>{detail?.verb.ipa || item.ipa}</Text> : null}
+        {item.translation || detail?.verb.ru ? <Text scaleKind="text" style={s.translation}>{detail?.verb.ru || item.translation}</Text> : null}
         <View style={s.forms}>
           {([
             ['V1', forms?.v1 || lemma],
@@ -234,7 +234,7 @@ export function VerbCardPath({
           ] as Array<[string, string]>).map(([k, v]) => (
             <Pressable key={k} style={s.formBox} onPress={() => speak(v.split('/')[0])} accessibilityLabel={`${k}: ${v}`}>
               <Text style={s.formKey}>{k}</Text>
-              <Text style={s.formVal}>{v}</Text>
+              <Text scaleKind="text" style={s.formVal}>{v}</Text>
             </Pressable>
           ))}
         </View>
@@ -293,7 +293,7 @@ export function VerbCardPath({
         </Text>
         {loading ? <Loading text="Загружаем спряжение…" /> : null}
         {detail?.offline ? <Notice tone="warn" text="Нет связи с сервером: показаны сохранённые или базовые формы глагола." /> : null}
-        {!loading && tenses.length ? <LearningPath nodes={nodes} /> : null}
+        {!loading && tenses.length ? <LearningPath nodes={nodes} studyText /> : null}
       </View>
     </View>
   );

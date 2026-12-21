@@ -20,6 +20,7 @@ import {
   type AsrUpload,
 } from '../api/client';
 import { colors, shape, gap, type as font, useSkinStyles } from '../theme';
+import { kvGet, kvSet } from '../storage/kv';
 
 export type PracticeSentence = { en: string; ru?: string };
 
@@ -63,6 +64,51 @@ const QUALITY_SCORE = 85;
 /** Пауза, чтобы увидеть оценку перед следующим предложением. */
 const NEXT_DELAY_MS = 1200;
 
+/** «Скрыть оригинал (по переводу)» — общее для всех карточек, хранится в localStorage / kv. */
+const REVERSE_KEY = 'st_pron_reverse_mode';
+let reverseModeValue = (() => {
+  try {
+    return (globalThis as { localStorage?: Storage }).localStorage?.getItem(REVERSE_KEY) === '1';
+  } catch {
+    return false;
+  }
+})();
+let reverseLoaded = Platform.OS === 'web';
+const reverseListeners = new Set<(v: boolean) => void>();
+function publishReverse(v: boolean) {
+  reverseModeValue = v;
+  reverseListeners.forEach((fn) => fn(v));
+}
+function setReverseMode(v: boolean) {
+  publishReverse(v);
+  if (Platform.OS === 'web') {
+    try {
+      (globalThis as { localStorage?: Storage }).localStorage?.setItem(REVERSE_KEY, v ? '1' : '0');
+      return;
+    } catch {
+      /* kv */
+    }
+  }
+  void kvSet(REVERSE_KEY, v ? '1' : '0');
+}
+function useReverseMode(): boolean {
+  const [v, setV] = useState(reverseModeValue);
+  useEffect(() => {
+    reverseListeners.add(setV);
+    setV(reverseModeValue);
+    if (!reverseLoaded) {
+      reverseLoaded = true;
+      void kvGet(REVERSE_KEY).then((raw) => {
+        if (raw != null) publishReverse(raw === '1');
+      });
+    }
+    return () => {
+      reverseListeners.delete(setV);
+    };
+  }, []);
+  return v;
+}
+
 /** Речевая проверка в одну карточку: слово, чтение, перевод с русского или повтор за образцом. */
 export function PronunciationCheck({
   word,
@@ -89,6 +135,31 @@ export function PronunciationCheck({
   const [asr, setAsr] = useState<AsrStatus | null>(null);
   const [result, setResult] = useState<AsrResult | null>(null);
   const [hint, setHint] = useState(false);
+  const slotHeightRef = useRef<number | null>(null);
+  const reverseMode = useReverseMode();
+  const hintReleaseRef = useRef<(() => void) | null>(null);
+  /** Показать перевод, пока кнопка удерживается. На вебе держим до настоящего отпускания
+   * (window pointerup/mouseup/touchend/pointercancel/blur): onPressOut на react-native-web
+   * срабатывает и при уходе указателя, и при сдвиге кнопки. */
+  const startHint = () => {
+    setHint(true);
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    // onPointerDown и onPressIn приходят оба: повторный вызов во время удержания ничего не делает.
+    if (hintReleaseRef.current) return;
+    const events = ['pointerup', 'mouseup', 'touchend', 'pointercancel', 'touchcancel'];
+    const release = () => {
+      for (const ev of events) window.removeEventListener(ev, release, true);
+      hintReleaseRef.current = null;
+      setHint(false);
+    };
+    hintReleaseRef.current = release;
+    // Слушатели вешаем после текущего события нажатия, чтобы оно само не закрыло подсказку.
+    setTimeout(() => {
+      if (hintReleaseRef.current !== release) return;
+      for (const ev of events) window.addEventListener(ev, release, true);
+    }, 0);
+  };
+  useEffect(() => () => hintReleaseRef.current?.(), []);
   const [taskProgress, setTaskProgress] = useState<string | null>(null);
   const [quality, setQuality] = useState<string | null>(null);
 
@@ -116,7 +187,7 @@ export function PronunciationCheck({
   };
 
   const readings = useMemo(
-    () => sentences.map((s) => s.en).filter(Boolean).slice(0, 5),
+    () => sentences.filter((s) => s.en).slice(0, 5),
     [sentences],
   );
   const pairs = useMemo(
@@ -129,7 +200,7 @@ export function PronunciationCheck({
     if (mode === 'translation') {
       return pairs.length ? pairs[sentenceIndex % pairs.length] : fallback;
     }
-    return readings.length ? { en: readings[sentenceIndex % readings.length] } : fallback;
+    return readings.length ? readings[sentenceIndex % readings.length] : fallback;
   }, [mode, word, translation, pairs, readings, sentenceIndex]);
 
   const asrMode = mode === 'word' || mode === 'audio' ? 'word' : 'sentence';
@@ -390,10 +461,17 @@ export function PronunciationCheck({
   const reveal = mode === 'translation'
     ? current.en
     : mode === 'reading'
-      ? (current.ru || 'перевода нет')
+      ? (current.ru || translation || 'перевода нет')
       : mode === 'audio'
         ? `${word}${translation ? ` — ${translation}` : ''}`
         : (translation || 'перевода нет');
+  // Что показывать в слоте: обычно оригинал, в режиме «Скрыть оригинал» — перевод; удержание меняет местами.
+  const originalText = mode === 'audio' ? word : prompt;
+  const translationText = reveal;
+  const hasTranslation = mode === 'reading' || mode === 'translation' ? !!(current.ru || translation) : !!translation;
+  const reverse = reverseMode && hasTranslation;
+  const idleText = reverse ? (mode === 'audio' ? translation : translationText) : prompt;
+  const heldText = reverse ? originalText : reveal;
   return (
     <View style={styles.card}>
       <Text style={styles.title}>Проверка произношения</Text>
@@ -411,38 +489,76 @@ export function PronunciationCheck({
         ))}
       </View>
 
-      <View style={styles.promptRow}>
-        <Pressable
-          style={[styles.revealButton, hint && styles.revealButtonActive]}
-          onPressIn={() => setHint(true)}
-          onPressOut={() => setHint(false)}
-          onTouchCancel={() => setHint(false)}
-        >
-          <Text style={[styles.revealButtonText, hint && styles.revealButtonTextActive]}>
-            💡 ПЕРЕВОД
-          </Text>
-        </Pressable>
+      {/* Фраза — на всю ширину карточки; кнопки-действия отдельной строкой ниже. */}
+      <View style={styles.promptBlock}>
         <View style={styles.promptText}>
           <Text style={styles.promptLabel}>
             {mode === 'translation' ? (studyLang === 'en' ? 'ПЕРЕВЕДИТЕ НА АНГЛИЙСКИЙ' : 'ПЕРЕВЕДИТЕ НА ИЗУЧАЕМЫЙ ЯЗЫК') : 'ПРОИЗНЕСИТЕ'}
           </Text>
-          <Text style={styles.expected}>{prompt}</Text>
-          {hint ? <Text style={styles.revealText}>{reveal}</Text> : null}
+          {/* Оба текста лежат в одной ячейке: высота слота = большему из них, поэтому при
+              удержании «💡 ПЕРЕВОД» / «💡 ОРИГИНАЛ» ничего не сдвигается и текст не обрезается.
+              Невидимый текст скрыт через opacity. */}
+          <View style={styles.promptSlot}>
+            <Text
+              scaleKind="text"
+              style={[styles.expected, styles.slotCell, hint && styles.slotHidden]}
+              accessibilityElementsHidden={hint}
+            >
+              {idleText}
+            </Text>
+            <Text
+              scaleKind="text"
+              style={[styles.expected, styles.revealInline, styles.slotCell, !hint && styles.slotHidden, Platform.OS !== 'web' && !hint ? styles.slotAbs : null]}
+              accessibilityElementsHidden={!hint}
+            >
+              {heldText}
+            </Text>
+          </View>
         </View>
-      </View>
-
-      <View style={styles.links}>
-        {mode !== 'translation' ? (
-          <Pressable onPress={say}>
-            <Text style={styles.link}>{mode === 'audio' ? '🔊 Ещё раз' : '🔊 Образец'}</Text>
+        <View style={styles.promptActions}>
+          <Pressable
+            style={[styles.revealButton, hint && styles.revealButtonActive]}
+            onPressIn={startHint}
+            onPressOut={Platform.OS === 'web' ? undefined : () => setHint(false)}
+            onTouchCancel={Platform.OS === 'web' ? undefined : () => setHint(false)}
+            {...(Platform.OS === 'web' ? ({ onPointerDown: startHint } as object) : null)}
+          >
+            <Text style={[styles.revealButtonText, hint && styles.revealButtonTextActive]}>
+              {reverse ? '💡 ОРИГИНАЛ' : '💡 ПЕРЕВОД'}
+            </Text>
+          </Pressable>
+          {mode !== 'translation' ? (
+            <Pressable style={styles.sampleButton} onPress={say}>
+              <Text style={styles.link}>{mode === 'audio' ? '🔊 Ещё раз' : '🔊 Образец'}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+        {hasTranslation ? (
+          <Pressable
+            style={styles.reverseRow}
+            onPress={() => setReverseMode(!reverseMode)}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: reverseMode }}
+          >
+            <View style={[styles.checkbox, reverseMode && styles.checkboxOn]}>
+              {reverseMode ? <Text style={styles.checkboxMark}>✓</Text> : null}
+            </View>
+            <Text style={styles.reverseLabel}>Скрыть оригинал (по переводу)</Text>
           </Pressable>
         ) : null}
+      </View>
+
+      {canSwitchSentence ? (
+      <>
+      <View style={styles.links}>
         {canSwitchSentence ? (
           <Pressable onPress={() => setSentenceIndex((i) => i + 1)}>
             <Text style={styles.link}>Другое →</Text>
           </Pressable>
         ) : null}
       </View>
+      </>
+      ) : null}
 
       <Pressable style={[styles.mic, phase === 'recording' && styles.micActive]} onPress={onPress}>
         <Text style={styles.micText}>{buttonText}</Text>
@@ -495,7 +611,9 @@ const makeStyles = () => StyleSheet.create({
   modeActive: { backgroundColor: colors.accent },
   modeText: { color: colors.muted, fontSize: font.caption, fontWeight: '700' },
   modeTextActive: { color: colors.onAccent },
-  promptRow: { flexDirection: 'row', alignItems: 'flex-start', gap: gap.medium, marginTop: gap.medium },
+  promptBlock: { width: '100%', marginTop: gap.medium, gap: gap.small },
+  promptActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: gap.small },
+  sampleButton: { paddingHorizontal: 10, paddingVertical: 10, borderRadius: shape.button },
   revealButton: {
     backgroundColor: colors.cardAlt,
     borderColor: colors.line,
@@ -505,15 +623,34 @@ const makeStyles = () => StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 10,
     alignItems: 'center',
+    ...(Platform.OS === 'web' ? ({ userSelect: 'none', cursor: 'pointer' } as object) : null),
   },
   revealButtonActive: { backgroundColor: colors.accent, borderColor: colors.accent },
   revealButtonText: { color: colors.muted, fontSize: font.caption, fontWeight: '700' },
   revealButtonTextActive: { color: colors.onAccent },
-  promptText: { flexShrink: 1 },
+  promptText: { width: '100%' },
   promptLabel: { color: colors.muted, fontSize: font.caption, fontWeight: '700', letterSpacing: 1 },
   expected: { color: colors.text, fontSize: font.heading, lineHeight: 30, marginTop: 4 },
+  promptSlot: { width: '100%', ...(Platform.OS === 'web' ? ({ display: 'grid' } as object) : null) },
+  slotCell: Platform.OS === 'web' ? ({ gridArea: '1 / 1' } as object) : {},
+  slotHidden: { opacity: 0 },
+  slotAbs: { position: 'absolute', left: 0, right: 0, top: 0 },
+  reverseRow: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', paddingVertical: 4 },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 5,
+    borderWidth: 2,
+    borderColor: colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkboxOn: { backgroundColor: colors.accent },
+  checkboxMark: { color: colors.onAccent, fontSize: 14, fontWeight: '900', lineHeight: 16 },
+  reverseLabel: { color: colors.text, fontSize: font.caption, flexShrink: 1 },
+  revealInline: { color: colors.accent },
   revealText: { color: colors.accent, fontSize: font.body, lineHeight: 24, marginTop: 4 },
-  links: { flexDirection: 'row', gap: gap.medium, marginTop: gap.small },
+  links: { flexDirection: 'row', flexWrap: 'wrap', gap: gap.medium, marginTop: gap.small },
   link: { color: colors.accent, fontSize: font.caption },
   mic: {
     backgroundColor: colors.accent,

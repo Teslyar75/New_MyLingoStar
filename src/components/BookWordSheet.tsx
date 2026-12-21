@@ -93,7 +93,7 @@ export function BookWordSheet({
         <View style={s.handle} />
         <View style={s.head}>
           <View style={{ flex: 1 }}>
-            <Text style={s.word}>{word}</Text>
+            <Text scaleKind="text" style={s.word}>{word}</Text>
             {found?.viaLemma && found.detail.word.toLowerCase() !== norm ? (
               <Text style={s.muted}>начальная форма: {found.detail.word}</Text>
             ) : null}
@@ -109,10 +109,10 @@ export function BookWordSheet({
         {loading ? <ActivityIndicator color={colors.accent} /> : null}
         {!loading && found ? (
           <View style={{ gap: 4 }}>
-            {found.detail.ipa ? <Text style={s.ipa}>{found.detail.ipa}</Text> : null}
-            <Text style={s.translation}>{found.detail.translation || '—'}</Text>
+            {found.detail.ipa ? <Text scaleKind="text" style={s.ipa}>{found.detail.ipa}</Text> : null}
+            <Text scaleKind="text" style={s.translation}>{found.detail.translation || '—'}</Text>
             {found.detail.example ? (
-              <Text style={s.example}>
+              <Text scaleKind="text" style={s.example}>
                 {found.detail.example}
                 {found.detail.example_ru ? '\n' + found.detail.example_ru : ''}
               </Text>

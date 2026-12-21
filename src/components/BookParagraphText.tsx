@@ -6,6 +6,8 @@
 import { useEffect, useRef } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 
+import { useFontScale } from '../theme/fontScaleStore';
+
 import { getBookMark, useBookMarksVersion } from '../books/bookStore';
 import { normalizeWord, tokenize } from '../books/bookText';
 import { colors, useSkinStyles } from '../theme';
@@ -130,10 +132,12 @@ export function BookParagraphText({
   fontSize?: number;
 }) {
   const s = useSkinStyles(makeStyles);
+  const { textScale } = useFontScale();
+  const size = Math.round(fontSize * textScale * 10) / 10;
   const tokens = tokenize(text);
   return (
     <View>
-      <Text style={[s.para, { fontSize, lineHeight: Math.round(fontSize * 1.6) }]}>
+      <Text style={[s.para, { fontSize: size, lineHeight: Math.round(size * 1.6) }]}>
         {tokens.map((t, i) =>
           t.word ? (
             <WordSpan key={i} text={t.text} onWord={onWord} highlight={highlight} />

@@ -194,12 +194,12 @@ export function SwipeWordRow({
         <Pressable style={s.rowInner} onPress={onPress}>
           {index != null ? <Text style={s.index}>{index}</Text> : null}
           <View style={s.rowText}>
-            <Text style={s.word}>{word}</Text>
-            {ipa ? <Text style={s.muted}>{ipa}</Text> : null}
-            {note ? <Text style={s.note}>{note}</Text> : null}
+            <Text scaleKind="text" style={s.word}>{word}</Text>
+            {ipa ? <Text scaleKind="text" style={s.muted}>{ipa}</Text> : null}
+            {note ? <Text scaleKind="text" style={s.note}>{note}</Text> : null}
             {badges}
           </View>
-          <Text style={s.translation} numberOfLines={3}>
+          <Text scaleKind="text" style={s.translation} numberOfLines={3}>
             {translation || '→'}
           </Text>
         </Pressable>

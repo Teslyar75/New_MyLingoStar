@@ -1,6 +1,7 @@
 /** Вход тем же позывным и PIN, что на десктопе и в вебе. Есть вход в офлайн-демо. */
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { TextInput } from '../ui/TextInput';
 import { Text } from '../i18n/T';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -50,7 +51,7 @@ export function LoginScreen() {
     <SafeAreaView style={s.safe}>
       <ScrollView contentContainerStyle={s.wrap} keyboardShouldPersistTaps="handled">
         <View style={s.topRow}>
-          <Text style={s.brand}>MyLingoStar</Text>
+          <Text style={[s.brand, { flexShrink: 1 }]}>MyLingoStar</Text>
           <UiLanguagePill />
         </View>
         <Text style={s.title}>Английский · путь уроков</Text>
@@ -81,7 +82,7 @@ const makeStyles = () =>
     safe: { flex: 1, backgroundColor: colors.bg },
     wrap: { padding: gap.large, gap: gap.small, width: '100%', maxWidth: 520, alignSelf: 'center' },
     brand: { color: colors.accent, fontSize: 34, fontWeight: '900' },
-    topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 30 },
+    topRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 30 },
     title: { color: colors.text, fontSize: font.heading, fontWeight: '700' },
     lead: { color: colors.muted, fontSize: font.body },
     status: { color: colors.muted, fontSize: font.caption },

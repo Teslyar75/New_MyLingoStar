@@ -1,6 +1,6 @@
 /** Уровень 1 дорожки: выбор уровня A1–C2, прогресс уровня, магистраль уроков. */
 import { useCallback, useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Text } from '../i18n/T';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
@@ -104,11 +104,11 @@ export function LevelPathScreen({ navigation }: Props) {
       onContinue={nextLesson ? () => open(nextLesson) : undefined}
       headerExtra={
         <View style={{ gap: 8 }}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.levels}>
+          <View style={s.levels}>
             {availLevels.map((lv) => (
               <Chip key={lv} label={lv} active={lv === activeLevel} onPress={() => setLevel(lv)} />
             ))}
-          </ScrollView>
+          </View>
           {lvl ? (
             <View style={{ gap: 4 }}>
               <View style={s.progressRow}>
@@ -146,7 +146,7 @@ export function LevelPathScreen({ navigation }: Props) {
 
 const makeStyles = () =>
   StyleSheet.create({
-    levels: { gap: 8, paddingVertical: 2 },
+    levels: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, rowGap: 6, paddingVertical: 2 },
     progressRow: { flexDirection: 'row', justifyContent: 'space-between' },
     progressText: { color: colors.muted, fontSize: 13 },
     legend: { fontSize: 12, marginBottom: 10, marginLeft: 4 },

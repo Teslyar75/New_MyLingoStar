@@ -12,7 +12,8 @@ import { translateUi } from '../i18n/LanguageContext';
 import { useFocusEffect } from '@react-navigation/native';
 import * as DocumentPicker from 'expo-document-picker';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { TextInput } from '../ui/TextInput';
 import { Text } from '../i18n/T';
 import type { StyleProp, TextStyle, ViewStyle } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -33,6 +34,7 @@ import { BookParagraphText } from '../components/BookParagraphText';
 import { BookWordSheet } from '../components/BookWordSheet';
 import { TimeSlider, TimeStepButton } from '../components/TimeSlider';
 import { PathScaffold } from '../components/PathScaffold';
+import { TextScaleStepper } from '../theme/FontScaleControls';
 import { PronunciationCheck } from '../components/PronunciationCheck';
 import {
   READ_PASS_SCORE,
@@ -727,6 +729,7 @@ export function BookReaderScreen({
             </>
           )}
           <Chip label={highlight ? '👁 Подсветка отметок: вкл' : '👁 Подсветка отметок: выкл'} active={highlight} onPress={() => setHighlight((v) => !v)} />
+          <TextScaleStepper />
         </View>
         <View style={s.row}>
           <Text style={s.muted}>Скорость:</Text>
@@ -1402,6 +1405,7 @@ export function BookHomeworkScreen({
             {TTS_RATES.map((r) => (
               <Chip key={r} label={r.toFixed(2).replace(/0$/, '') + '×'} active={tts.rate === r} onPress={() => tts.setRate(r)} />
             ))}
+            <TextScaleStepper />
           </View>
           {hw.paragraphs.map((p) => (
             <View key={p.n} style={[s.para, tts.active === p.n && s.paraReading]}>
@@ -1548,7 +1552,9 @@ const makeStyles = () =>
     pageCounter: { color: colors.text, fontSize: 16, fontWeight: '800' },
     pageDot: {
       minWidth: 34,
-      height: 34,
+      minHeight: 34,
+      paddingHorizontal: 4,
+      paddingVertical: 4,
       borderRadius: 8,
       borderWidth: 1,
       borderColor: colors.line,

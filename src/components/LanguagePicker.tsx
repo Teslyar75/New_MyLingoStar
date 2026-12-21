@@ -152,7 +152,7 @@ const makeStyles = () =>
     },
     sheetTitle: { color: colors.text, fontSize: 18, fontWeight: '800' },
     close: { color: colors.muted, fontSize: 18, fontWeight: '700', paddingHorizontal: 4 },
-    flagRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+    flagRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, maxWidth: '100%', flexShrink: 1 },
     flagBtn: {
       padding: 5,
       borderRadius: 9,

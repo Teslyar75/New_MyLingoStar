@@ -12,6 +12,7 @@ import { STATUS_COLORS, STATUS_LABELS } from '../curriculum/types';
 import type { NodeStatus } from '../curriculum/types';
 import { colors, useSkinStyles } from '../theme';
 import { SkinSection } from '../theme/SkinPicker';
+import { FontScaleSection } from '../theme/FontScaleControls';
 import { Button, Card } from '../ui/kit';
 
 export function ProfileScreen() {
@@ -34,6 +35,8 @@ export function ProfileScreen() {
 
       <LanguageSelectorCard />
       <UiLanguageSelectorCard />
+
+      <FontScaleSection />
 
       <Card>
         <SkinSection hint="Цвета и форма приложения — те же скины, что в Star Typing. Нажмите на плитку, чтобы сразу перекрасить приложение. Выбор сохраняется на этом устройстве." />

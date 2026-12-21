@@ -9,6 +9,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../i18n/T';
 
 import { colors, useSkinStyles } from '../theme';
+import { useFontScale } from '../theme/fontScaleStore';
 import { STATUS_COLORS } from '../curriculum/types';
 import type { NodeStatus } from '../curriculum/types';
 import type { StatusInfo } from '../curriculum/progress';
@@ -50,8 +51,24 @@ const seg = StyleSheet.create({
   solid: { flex: 1, width: 6, borderRadius: 3, alignSelf: 'center' },
 });
 
-export function LearningPath({ nodes, header, footer }: { nodes: PathNode[]; header?: ReactNode; footer?: ReactNode }) {
+export function LearningPath({
+  nodes,
+  header,
+  footer,
+  studyText,
+}: {
+  nodes: PathNode[];
+  header?: ReactNode;
+  footer?: ReactNode;
+  /** Заголовки узлов — учебный текст (примеры, формы глаголов): масштаб «Шрифт текстов». */
+  studyText?: boolean;
+}) {
   const s = useSkinStyles(makeStyles);
+  const { uiScale } = useFontScale();
+  const kind = studyText ? 'text' : 'ui';
+  // Кружок узла растёт вместе со шрифтом интерфейса, чтобы номер не обрезался.
+  const nodeSize = Math.round(NODE * Math.max(1, uiScale));
+  const railWidth = Math.round(RAIL * Math.max(1, uiScale));
   return (
     <View>
       {header}
@@ -61,10 +78,11 @@ export function LearningPath({ nodes, header, footer }: { nodes: PathNode[]; hea
         const started = n.info.status !== 'not_started';
         return (
           <View key={n.id} style={s.row}>
-            <View style={s.rail}>
+            <View style={[s.rail, { width: railWidth }]}>
               <View
                 style={[
                   s.node,
+                  { width: nodeSize, height: nodeSize, borderRadius: nodeSize / 2 },
                   { borderColor: color },
                   started ? { backgroundColor: color } : { backgroundColor: colors.card },
                   n.highlight && s.nodeHighlight,
@@ -82,8 +100,8 @@ export function LearningPath({ nodes, header, footer }: { nodes: PathNode[]; hea
                 disabled={!n.onPress}
                 style={({ pressed }) => [s.card, { borderLeftColor: color }, n.highlight && s.cardHighlight, pressed && { opacity: 0.7 }]}
               >
-                <Text style={s.title}>{n.title}</Text>
-                {n.subtitle ? <Text style={s.subtitle}>{n.subtitle}</Text> : null}
+                <Text scaleKind={kind} style={s.title}>{n.title}</Text>
+                {n.subtitle ? <Text scaleKind={kind} style={s.subtitle}>{n.subtitle}</Text> : null}
                 <View style={s.meta}>
                   <View style={[s.pill, { borderColor: color }]}>
                     <Text style={[s.pillText, { color }]}>
