@@ -32,7 +32,6 @@ import { colors, useSkinStyles } from '../theme';
 import { Button, Chip, Notice } from '../ui/kit';
 
 type Mode = 'popular' | 'search' | 'cefr';
-type Access = 'all' | 'free' | 'paid';
 
 const LANGS = [
   { id: '', label: 'Любой' },
@@ -146,7 +145,7 @@ export function FreeBooksScreen({
   const [query, setQuery] = useState('');
   const [submitted, setSubmitted] = useState('');
   const [levelFilter, setLevelFilter] = useState<CatalogLevel | ''>('');
-  const [access, setAccess] = useState<Access>('all');
+  const [showPaid, setShowPaid] = useState(false);
   const [page, setPage] = useState(1);
   const [books, setBooks] = useState<CatalogBook[]>([]);
   const [count, setCount] = useState(0);
@@ -157,8 +156,6 @@ export function FreeBooksScreen({
   const [status, setStatus] = useState('');
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const seq = useRef(0);
-
-  const showGutenberg = access !== 'paid';
 
   const load = useCallback(
     async (nextMode: Mode, nextPage: number, append: boolean, opts: { lang?: string; level?: string; query?: string } = {}) => {
@@ -257,12 +254,17 @@ export function FreeBooksScreen({
   };
 
   const local = useMemo(
-    () => searchMultiSourceCatalog(submitted, { level: levelFilter, access }),
-    [submitted, levelFilter, access],
+    () => searchMultiSourceCatalog(submitted, { level: levelFilter, access: 'free' }),
+    [submitted, levelFilter],
+  );
+  // Платные издательские серии спрятаны под кнопкой «Платные книги»; учитывают поиск и уровень.
+  const paidEntries = useMemo(
+    () => searchMultiSourceCatalog(submitted, { level: levelFilter, access: 'paid' }),
+    [submitted, levelFilter],
   );
   const liveIds = useMemo(() => new Set(books.map((b) => b.id)), [books]);
   // Из встроенного каталога показываем Gutenberg-книги только если их нет в живой выдаче.
-  const localShown = local.filter((e) => !(e.gutenbergId && showGutenberg && liveIds.has(e.gutenbergId)));
+  const localShown = local.filter((e) => !(e.gutenbergId && liveIds.has(e.gutenbergId)));
   const gutLevel = (id: number): CatalogLevel | undefined =>
     searchMultiSourceCatalog('').find((e) => e.gutenbergId === id)?.level;
 
@@ -373,16 +375,7 @@ export function FreeBooksScreen({
         ))}
       </View>
 
-      <Text style={s.label}>Источники</Text>
-      <View style={s.chips}>
-        <Chip label="Все источники" active={access === 'all'} onPress={() => setAccess('all')} />
-        <Chip label="Бесплатные" active={access === 'free'} onPress={() => setAccess('free')} />
-        <Chip label="Издательства (купить)" active={access === 'paid'} onPress={() => setAccess('paid')} />
-      </View>
-
-      {showGutenberg ? (
-        <>
-          <Text style={s.label}>Язык живого поиска Gutenberg</Text>
+      <Text style={s.label}>Язык живого поиска Gutenberg</Text>
           <View style={s.chips}>
             {LANGS.map((item) => (
               <Chip
@@ -395,9 +388,7 @@ export function FreeBooksScreen({
                 }}
               />
             ))}
-          </View>
-        </>
-      ) : null}
+      </View>
 
       {status ? <Text style={s.status}>{status}</Text> : null}
       {error ? (
@@ -408,10 +399,9 @@ export function FreeBooksScreen({
       ) : null}
 
       {/* Живой Project Gutenberg */}
-      {showGutenberg ? (
-        <>
-          <Text style={s.section}>
-            🌐 Project Gutenberg · {mode === 'cefr' ? 'подборка ' + levelFilter : mode === 'search' ? 'результаты поиска' : 'популярные'}
+      <>
+        <Text style={s.section}>
+          🌐 Project Gutenberg · {mode === 'cefr' ? 'подборка ' + levelFilter : mode === 'search' ? 'результаты поиска' : 'популярные'}
             {count ? ' · ' + count : ''}
           </Text>
           {loading && books.length === 0 ? <ActivityIndicator color={colors.accent} /> : null}
@@ -454,19 +444,39 @@ export function FreeBooksScreen({
               <Button kind="secondary" small title={loading ? 'Загружаем…' : 'Ещё из Gutenberg →'} disabled={loading} onPress={() => void load(mode, page + 1, true)} />
             </View>
           ) : null}
-        </>
-      ) : null}
+      </>
 
       {/* Встроенный каталог источников */}
       <Text style={s.section}>
-        {access === 'paid' ? '🏛 Издательские серии' : '📚 Каталог источников'} · {localShown.length}
+        📚 Каталог источников · {localShown.length}
       </Text>
       {localShown.length === 0 ? <Text style={s.hint}>По этим фильтрам во встроенном каталоге ничего нет.</Text> : null}
       {localShown.map(renderEntry)}
 
+      {/* Платные книги: спрятаны под кнопкой, по умолчанию не показываются */}
+      <View style={s.paidToggleRow}>
+        <Pressable
+          style={[s.paidToggle, showPaid && s.paidToggleOpen]}
+          onPress={() => setShowPaid((v) => !v)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: showPaid }}
+        >
+          <Text style={s.paidToggleText}>🛒 Платные книги · {paidEntries.length} {showPaid ? '▴' : '▾'}</Text>
+        </Pressable>
+      </View>
+      {showPaid ? (
+        <>
+          <Text style={s.section}>🏛 Издательские серии (платные) · {paidEntries.length}</Text>
+          {paidEntries.length === 0 ? <Text style={s.hint}>По этим фильтрам платных книг нет.</Text> : null}
+          {paidEntries.map(renderEntry)}
+          <Text style={s.hint}>
+            Платные серии адаптированных книг продают издательства — кнопка «Купить у издателя» открывает их официальный каталог.
+          </Text>
+        </>
+      ) : null}
+
       <Text style={s.hint}>
-        Бесплатные книги можно читать на сайте источника, а скачанный файл — загрузить в «Мои книги». Платные серии
-        адаптированных книг продают издательства — кнопка «Купить у издателя» открывает их официальный каталог.
+        Бесплатные книги можно читать на сайте источника, а скачанный файл — загрузить в «Мои книги».
       </Text>
     </PathScaffold>
   );
@@ -544,6 +554,17 @@ const makeStyles = () =>
     },
     sourcesToggleOpen: { backgroundColor: colors.cardAlt },
     sourcesToggleText: { color: colors.accent, fontWeight: '800', fontSize: 14 },
+    paidToggleRow: { flexDirection: 'row', marginTop: 16, marginBottom: 4 },
+    paidToggle: {
+      borderWidth: 1,
+      borderColor: '#d9822b',
+      backgroundColor: colors.card,
+      borderRadius: 999,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+    },
+    paidToggleOpen: { backgroundColor: colors.cardAlt },
+    paidToggleText: { color: '#d9822b', fontWeight: '800', fontSize: 14 },
     sourcesBox: { gap: 6, marginTop: 6 },
     sourceRow: {
       borderWidth: 1,
