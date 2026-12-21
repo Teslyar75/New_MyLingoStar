@@ -11,7 +11,7 @@
 param(
     [switch]$NoBackend,
     [switch]$Lan,
-    [int]$Port = 5180
+    [int]$Port = 5173
 )
 
 $ErrorActionPreference = 'Stop'

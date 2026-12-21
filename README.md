@@ -13,7 +13,7 @@
 ## Запуск
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\start-mylingo.ps1        # бэкенд + Expo, браузер: http://localhost:5180
+powershell -ExecutionPolicy Bypass -File .\start-mylingo.ps1        # бэкенд + Expo, браузер: http://localhost:5173 — этот порт разрешён в CORS бэкенда
 powershell -ExecutionPolicy Bypass -File .\start-mylingo.ps1 -Lan  # для телефона в той же Wi-Fi сети
 ```
 
