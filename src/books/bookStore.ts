@@ -11,6 +11,11 @@
 import { useSyncExternalStore } from 'react';
 
 import { apiRequest, contentMark, createPracticeTask } from '../api/client';
+import { bookContent } from '../api/client';
+import type { LibraryBook } from '../api/client';
+import { CEFR_ESTIMATE_VERSION, estimateBookCefr } from './cefrEstimator';
+import type { BookCefrEstimate } from './cefrEstimator';
+import { splitParagraphs } from './bookText';
 import type { PracticeItem, PracticeItemInput, PracticeItemType } from '../api/client';
 import { kvGet, kvSet } from '../storage/kv';
 import type { BookParagraph } from './bookText';
@@ -246,4 +251,90 @@ export async function loadReadingProgress(taskId: number, itemKey: string): Prom
 
 export function saveReadingProgress(taskId: number, itemKey: string, p: ReadingProgress) {
   void kvSet(readKey(taskId, itemKey), JSON.stringify(p));
+}
+
+// ------------------------------------------------ автооценка CEFR книги ----
+
+export type BookItem = LibraryBook & { cefr?: BookCefrEstimate };
+
+const cefrKey = (bookId: number) => 'mylingo.bookcefr.' + bookId;
+const cefrListeners = new Set<() => void>();
+let cefrVersion = 0;
+
+/** Подписка на изменения сохранённых оценок CEFR (для обновления бейджей). */
+export function useBookCefrVersion(): number {
+  return useSyncExternalStore(
+    (cb) => {
+      cefrListeners.add(cb);
+      return () => cefrListeners.delete(cb);
+    },
+    () => cefrVersion,
+    () => cefrVersion,
+  );
+}
+
+export async function loadBookCefr(bookId: number): Promise<BookCefrEstimate | null> {
+  try {
+    const raw = await kvGet(cefrKey(bookId));
+    if (!raw) return null;
+    const est = JSON.parse(raw) as BookCefrEstimate;
+    return est && est.level && est.v === CEFR_ESTIMATE_VERSION ? est : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Сохранить оценку CEFR у уже существующей книги. */
+export function saveBookCefr(bookId: number, cefr: BookCefrEstimate) {
+  void kvSet(cefrKey(bookId), JSON.stringify(cefr)).then(() => {
+    cefrVersion += 1;
+    cefrListeners.forEach((l) => l());
+  });
+}
+
+const cefrPending = new Map<number, Promise<BookCefrEstimate | null>>();
+
+/**
+ * Вернуть сохранённую оценку книги или посчитать её (лениво) и сохранить.
+ * Без force сохранённая оценка не пересчитывается.
+ */
+export function ensureBookCefr(bookId: number, force = false): Promise<BookCefrEstimate | null> {
+  const running = cefrPending.get(bookId);
+  if (running && !force) return running;
+  const job = (async () => {
+    if (!force) {
+      const saved = await loadBookCefr(bookId);
+      if (saved) return saved;
+    }
+    try {
+      const doc = await bookContent(bookId);
+      const paragraphs = splitParagraphs(doc.body || '').map((p) => p.text);
+      if (!paragraphs.length) return null;
+      const est = await estimateBookCefr(paragraphs);
+      if (!est.sampleWords) return null;
+      saveBookCefr(bookId, est);
+      return est;
+    } catch {
+      return null;
+    }
+  })();
+  cefrPending.set(bookId, job);
+  void job.finally(() => {
+    if (cefrPending.get(bookId) === job) cefrPending.delete(bookId);
+  });
+  return job;
+}
+
+/** Посчитать и сохранить оценку по уже загруженному тексту (например, при открытии книги). */
+export async function rateBookText(bookId: number, body: string, force = false): Promise<BookCefrEstimate | null> {
+  if (!force) {
+    const saved = await loadBookCefr(bookId);
+    if (saved) return saved;
+  }
+  const paragraphs = splitParagraphs(body || '').map((p) => p.text);
+  if (!paragraphs.length) return null;
+  const est = await estimateBookCefr(paragraphs);
+  if (!est.sampleWords) return null;
+  saveBookCefr(bookId, est);
+  return est;
 }

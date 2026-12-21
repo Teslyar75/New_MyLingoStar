@@ -12,6 +12,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import * as DocumentPicker from 'expo-document-picker';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import type { StyleProp, TextStyle, ViewStyle } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import {
@@ -35,7 +36,11 @@ import {
   assignBookHomework,
   decodeBookHomeworkItem,
   deleteLibraryBook,
+  ensureBookCefr,
+  loadBookCefr,
   loadBookMarks,
+  rateBookText,
+  useBookCefrVersion,
   loadBookStats,
   loadLastPage,
   loadReadingProgress,
@@ -44,6 +49,8 @@ import {
   saveReadingProgress,
 } from '../books/bookStore';
 import type { BookHomework, ReadingProgress } from '../books/bookStore';
+import { CEFR_COLORS, CEFR_LEVELS } from '../books/cefrEstimator';
+import type { BookCefrEstimate, CefrLevel } from '../books/cefrEstimator';
 import { TTS_RATES, useBookTts } from '../books/bookTts';
 import {
   formatClock,
@@ -64,6 +71,31 @@ type AnyNav = {
   canGoBack: () => boolean;
   addListener: (event: 'focus', cb: () => void) => () => void;
 };
+
+/** Цветной бейдж автооценки CEFR книги, например «B1 · 84% слов A1–B1». */
+export function CefrBadge({
+  est,
+  pending,
+  style,
+}: {
+  est?: BookCefrEstimate | null;
+  pending?: boolean;
+  style?: StyleProp<ViewStyle>;
+}) {
+  if (!est) {
+    if (!pending) return null;
+    return (
+      <View style={[{ alignSelf: 'flex-start', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3, borderWidth: 1, borderColor: colors.line }, style]}>
+        <Text style={{ color: colors.muted, fontSize: 12, fontWeight: '700' }}>⏳ Определяем уровень CEFR…</Text>
+      </View>
+    );
+  }
+  return (
+    <View style={[{ alignSelf: 'flex-start', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3, backgroundColor: CEFR_COLORS[est.level] }, style]}>
+      <Text style={{ color: '#ffffff', fontSize: 13, fontWeight: '800' } as TextStyle}>{est.summary}</Text>
+    </View>
+  );
+}
 
 function useBookScope() {
   const { pilot } = useAuth();
@@ -100,6 +132,11 @@ export function BooksScreen({
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
   const webInput = useRef<HTMLInputElement | null>(null);
+  const [cefr, setCefr] = useState<Record<number, BookCefrEstimate | null>>({});
+  /** Книги, для которых оценку посчитать не удалось (нет текста / ошибка). */
+  const [cefrFailed, setCefrFailed] = useState<Record<number, boolean>>({});
+  const [levelFilter, setLevelFilter] = useState<CefrLevel | ''>('');
+  const cefrVersion = useBookCefrVersion();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -113,6 +150,21 @@ export function BooksScreen({
         if (st) next[id] = st;
       });
       setStats(next);
+      // Сохранённые оценки CEFR; для книг без оценки считаем её лениво (по очереди).
+      const saved = await Promise.all(rows.map(async (b) => [b.text_id, await loadBookCefr(b.text_id)] as const));
+      const known: Record<number, BookCefrEstimate | null> = {};
+      saved.forEach(([id, e]) => {
+        known[id] = e;
+      });
+      setCefr(known);
+      void (async () => {
+        for (const [id, e] of saved) {
+          if (e) continue;
+          const est = await ensureBookCefr(id);
+          setCefr((cur) => ({ ...cur, [id]: est }));
+          if (!est) setCefrFailed((cur) => ({ ...cur, [id]: true }));
+        }
+      })();
     } catch (e) {
       setError(pilot ? 'Не удалось загрузить полку книг: ' + (e instanceof Error ? e.message : 'сервер недоступен') : 'Войдите в аккаунт, чтобы видеть свои книги.');
     } finally {
@@ -126,13 +178,40 @@ export function BooksScreen({
     }, [load]),
   );
 
+  // Оценка могла быть посчитана в читалке — подхватываем сохранённые значения.
+  useEffect(() => {
+    if (!books.length) return;
+    let alive = true;
+    void Promise.all(books.map(async (b) => [b.text_id, await loadBookCefr(b.text_id)] as const)).then((pairs) => {
+      if (!alive) return;
+      setCefr((cur) => {
+        const next = { ...cur };
+        pairs.forEach(([id, e]) => {
+          if (e) next[id] = e;
+        });
+        return next;
+      });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [cefrVersion, books]);
+
+  const shownBooks = levelFilter ? books.filter((b) => cefr[b.text_id]?.level === levelFilter) : books;
+
   const upload = async (file: BookFile, name: string) => {
     setBusy(true);
     setError(null);
     setStatus('Загружаем ' + name + '…');
     try {
       const doc = await uploadBook(file, { title: name.replace(/\.[^.]+$/, ''), lang: 'en' });
-      setStatus('«' + doc.title + '» на полке — можно читать.');
+      setStatus('«' + doc.title + '» на полке — можно читать. Определяем уровень CEFR…');
+      void ensureBookCefr(doc.id, true).then((est) => {
+        if (est) {
+          setCefr((cur) => ({ ...cur, [doc.id]: est }));
+          setStatus('«' + doc.title + '» на полке — уровень ' + est.summary + '.');
+        }
+      });
       await load();
     } catch (e) {
       setError('Не удалось загрузить книгу: ' + (e instanceof Error ? e.message : String(e)));
@@ -212,9 +291,12 @@ export function BooksScreen({
       </Pressable>
       <Text style={s.hint}>TXT, MD, HTML, EPUB, FB2, PDF · до 20 МБ</Text>
       <Pressable style={s.catalog} onPress={() => nav.navigate('FreeBooks', { fromBasket })}>
-        <Text style={s.catalogText}>🌍 СВОБОДНЫЕ КНИГИ ИЗ ИНТЕРНЕТА →</Text>
+        <Text style={s.catalogText}>🌍 КАТАЛОГ КНИГ A1–C2 →</Text>
       </Pressable>
-      <Text style={s.hint}>Поиск книг онлайн в каталоге Project Gutenberg: популярные, поиск по названию или автору, подборки по уровню A1…C2.</Text>
+      <Text style={s.hint}>
+        Единый поиск по Project Gutenberg (книгу можно сразу открыть в читалке), Standard Ebooks, Free Graded Readers, Yak Yacker,
+        StoryWeaver, Readers.lv, oqou и издательским сериям Oxford, Penguin, Cambridge — с указанием источника.
+      </Text>
       {status ? <Text style={s.status}>{status}</Text> : null}
       {error ? <Notice tone="warn" text={error} /> : null}
 
@@ -222,16 +304,37 @@ export function BooksScreen({
         <Notice text="Преподаватель: откройте книгу и нажмите «Задать абзацы как ДЗ», чтобы выбрать пронумерованные абзацы для чтения." />
       ) : null}
 
-      <Text style={s.section}>Полка · {books.length}</Text>
+      <Text style={s.section}>Полка · {levelFilter ? shownBooks.length + ' из ' + books.length : books.length}</Text>
+      {books.length ? (
+        <View style={[s.row, { marginBottom: 10 }]}>
+          <Chip label="Все" active={!levelFilter} onPress={() => setLevelFilter('')} />
+          {CEFR_LEVELS.map((lv) => {
+            const n = books.filter((b) => cefr[b.text_id]?.level === lv).length;
+            return (
+              <Chip
+                key={lv}
+                label={lv + (n ? ' · ' + n : '')}
+                active={levelFilter === lv}
+                color={CEFR_COLORS[lv]}
+                onPress={() => setLevelFilter(lv)}
+              />
+            );
+          })}
+        </View>
+      ) : null}
       {loading ? <Loading text="Загружаем полку…" /> : null}
       {!loading && !error && books.length === 0 ? <Text style={s.hint}>Пока пусто. Загрузите первую книгу — она появится здесь.</Text> : null}
-      {books.map((b) => {
+      {!loading && levelFilter && books.length > 0 && shownBooks.length === 0 ? (
+        <Text style={s.hint}>На уровне {levelFilter} пока нет книг.</Text>
+      ) : null}
+      {shownBooks.map((b) => {
         const st = stats[b.text_id];
         const pct = Math.round(b.progress_pct ?? 0);
         return (
           <View key={b.text_id} style={{ marginBottom: 10 }}>
             <Card>
               <Text style={s.cardTitle}>📖 {b.title}</Text>
+              <CefrBadge est={cefr[b.text_id]} pending={!cefr[b.text_id] && !cefrFailed[b.text_id]} />
               <Text style={s.muted}>
                 {(b.lang || 'en').toUpperCase()} · {b.words} {plural(b.words, 'слово', 'слова', 'слов')}
                 {st ? ' · ' + plural(st.paragraphs, 'абзац', 'абзаца', 'абзацев') + ' · ' + plural(st.pages, 'страница', 'страницы', 'страниц') : ' · ' + b.segments + ' фрагм.'}
@@ -297,6 +400,8 @@ export function BookReaderScreen({
   const [word, setWord] = useState<string | null>(null);
   const [highlight, setHighlight] = useState(true);
   const tts = useBookTts(lang);
+  const [cefrEst, setCefrEst] = useState<BookCefrEstimate | null>(null);
+  const [cefrPending, setCefrPending] = useState(false);
 
   // Непрерывное чтение с абзаца ¶N (необязательная граница ¶M).
   const [listenFrom, setListenFrom] = useState<number | null>(null);
@@ -336,6 +441,23 @@ export function BookReaderScreen({
 
   const paragraphs = useMemo(() => splitParagraphs(body), [body]);
   const pages = useMemo(() => paginate(paragraphs), [paragraphs]);
+
+  // Автооценка CEFR: сохранённая или посчитанная при первом открытии.
+  useEffect(() => {
+    if (loading || !body) return;
+    let alive = true;
+    setCefrPending(true);
+    void rateBookText(id, body)
+      .then((est) => {
+        if (alive) setCefrEst(est);
+      })
+      .finally(() => {
+        if (alive) setCefrPending(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [id, body, loading]);
   const total = pages.length;
 
   useEffect(() => {
@@ -499,11 +621,14 @@ export function BookReaderScreen({
       ]}
       onBack={() => nav.goBack()}
       headerExtra={
-        <Text style={s.muted}>
-          {total ? 'Стр. ' + (safePage + 1) + ' из ' + total : 'Стр. 0 из 0'}
-          {firstN ? ' · абзацы ¶' + firstN + (lastN !== firstN ? '–¶' + lastN : '') : ''}
-          {' · всего ' + paragraphs.length + ' абз.'}
-        </Text>
+        <View style={{ gap: 4 }}>
+          <Text style={s.muted}>
+            {total ? 'Стр. ' + (safePage + 1) + ' из ' + total : 'Стр. 0 из 0'}
+            {firstN ? ' · абзацы ¶' + firstN + (lastN !== firstN ? '–¶' + lastN : '') : ''}
+            {' · всего ' + paragraphs.length + ' абз.'}
+          </Text>
+          {body ? <CefrBadge est={cefrEst} pending={cefrPending} /> : null}
+        </View>
       }
     >
       {loading ? <Loading text="Открываем книгу…" /> : null}

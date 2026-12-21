@@ -1,27 +1,38 @@
 /**
- * «Свободные книги из интернета» — перенесено из Star Typing Mobile (FreeBooksScreen):
- * каталог Project Gutenberg через общий сервер (/api/catalog/gutenberg/*): популярные,
- * поиск по названию/автору, подборки по уровню A1…C2. «Скачать на полку» — сервер сам
- * скачивает книгу и кладёт её на полку пилота, после чего открывается читалка.
+ * «Каталог книг A1–C2» — единый поиск по открытым источникам и издательским сериям
+ * адаптированных книг (graded readers).
  *
- * Сейчас внешний каталог Gutendex отвечает с перебоями на запросы с фильтром языка
- * (languages=…) и на подборки по уровню. Поэтому при ошибке «catalog unreachable»:
- *  - поиск/популярные повторяются без фильтра языка, а язык отфильтровывается на клиенте;
- *  - подборка по уровню собирается поиском тех же книг кураторской полки CEFR сервера.
+ *  - живой поиск Project Gutenberg через общий сервер (/api/catalog/gutenberg/*):
+ *    популярные, поиск, подборки по уровню; «Открыть в читалке» — сервер сам скачивает
+ *    книгу на полку пилота и открывается читалка;
+ *  - встроенный каталог src/books/multiSourceCatalog.ts: Standard Ebooks, Free Graded Readers,
+ *    Yak Yacker, StoryWeaver, Readers.lv, oqou (бесплатные) и Oxford Bookworms,
+ *    Penguin Readers, Cambridge English Readers (платные, ссылка «Купить у издателя»);
+ *  - у каждой карточки — кликабельный бейдж источника (ссылка на сайт платформы).
+ *
+ * Внешний каталог Gutendex иногда отвечает с перебоями, поэтому при ошибке запросы
+ * повторяются, поиск повторяется без фильтра языка, а подборка по уровню берётся
+ * из кураторской полки каталога.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import { catalogCefr, catalogPopular, catalogSearch, importCatalogBook } from '../api/client';
 import type { CatalogBook, CatalogPage } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { ensureBookCefr } from '../books/bookStore';
+import { CEFR_COLORS } from '../books/cefrEstimator';
+import type { CefrLevel } from '../books/cefrEstimator';
+import { CATALOG_SOURCES, SOURCE_BY_ID, searchMultiSourceCatalog } from '../books/multiSourceCatalog';
+import type { CatalogEntry, CatalogLevel } from '../books/multiSourceCatalog';
 import { PathScaffold } from '../components/PathScaffold';
 import type { BasketStackParams, FrequencyStackParams } from '../navigation/types';
 import { colors, useSkinStyles } from '../theme';
 import { Button, Chip, Notice } from '../ui/kit';
 
 type Mode = 'popular' | 'search' | 'cefr';
+type Access = 'all' | 'free' | 'paid';
 
 const LANGS = [
   { id: '', label: 'Любой' },
@@ -31,61 +42,10 @@ const LANGS = [
   { id: 'es', label: 'Español' },
   { id: 'it', label: 'Italiano' },
 ];
-const LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
-
-/**
- * Кураторская PD-полка CEFR сервера (api_catalog.CEFR_IDS_EN) с названиями — запасной список,
- * когда подборка по уровню на сервере недоступна (Gutendex сейчас отвечает с перебоями).
- * Скачивание идёт по id через тот же импорт, каталог для этого не нужен.
- */
-const CEFR_FALLBACK: Record<string, Array<{ id: number; title: string; authors: string }>> = {
-  A1: [
-    { id: 21, title: 'Three Men in a Boat (To Say Nothing of the Dog)', authors: 'Jerome, Jerome K.' },
-    { id: 113, title: 'The Secret Garden', authors: 'Burnett, Frances Hodgson' },
-    { id: 2591, title: "Grimms' Fairy Tales", authors: 'Grimm, Jacob; Grimm, Wilhelm' },
-    { id: 55, title: 'The Wonderful Wizard of Oz', authors: 'Baum, L. Frank' },
-    { id: 301, title: 'The Secret Adversary', authors: 'Christie, Agatha' },
-  ],
-  A2: [
-    { id: 16, title: 'Peter Pan', authors: 'Barrie, J. M.' },
-    { id: 11, title: "Alice's Adventures in Wonderland", authors: 'Carroll, Lewis' },
-    { id: 12, title: 'Through the Looking-Glass', authors: 'Carroll, Lewis' },
-    { id: 74, title: 'The Adventures of Tom Sawyer', authors: 'Twain, Mark' },
-    { id: 35, title: 'The Time Machine', authors: 'Wells, H. G.' },
-  ],
-  B1: [
-    { id: 120, title: 'Treasure Island', authors: 'Stevenson, Robert Louis' },
-    { id: 215, title: 'The Call of the Wild', authors: 'London, Jack' },
-    { id: 76, title: 'Adventures of Huckleberry Finn', authors: 'Twain, Mark' },
-    { id: 244, title: 'A Study in Scarlet', authors: 'Doyle, Arthur Conan' },
-    { id: 42, title: 'The Strange Case of Dr. Jekyll and Mr. Hyde', authors: 'Stevenson, Robert Louis' },
-  ],
-  B2: [
-    { id: 84, title: 'Frankenstein; or, The Modern Prometheus', authors: 'Shelley, Mary Wollstonecraft' },
-    { id: 1342, title: 'Pride and Prejudice', authors: 'Austen, Jane' },
-    { id: 1260, title: 'Jane Eyre: An Autobiography', authors: 'Brontë, Charlotte' },
-    { id: 174, title: 'The Picture of Dorian Gray', authors: 'Wilde, Oscar' },
-    { id: 98, title: 'A Tale of Two Cities', authors: 'Dickens, Charles' },
-  ],
-  C1: [
-    { id: 2701, title: 'Moby Dick; Or, The Whale', authors: 'Melville, Herman' },
-    { id: 36, title: 'The War of the Worlds', authors: 'Wells, H. G.' },
-    { id: 766, title: 'David Copperfield', authors: 'Dickens, Charles' },
-    { id: 730, title: 'Oliver Twist', authors: 'Dickens, Charles' },
-    { id: 996, title: 'Don Quixote', authors: 'Cervantes Saavedra, Miguel de' },
-  ],
-  C2: [
-    { id: 4300, title: 'Ulysses', authors: 'Joyce, James' },
-    { id: 1727, title: 'The Odyssey', authors: 'Homer' },
-    { id: 1497, title: 'The Republic', authors: 'Plato' },
-    { id: 1232, title: 'The Prince', authors: 'Machiavelli, Niccolò' },
-    { id: 2600, title: 'War and Peace', authors: 'Tolstoy, Leo' },
-  ],
-};
+const LEVELS: CatalogLevel[] = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** Каталог сейчас отвечает с перебоями — повторяем запрос до 3 раз. */
 async function retry<T>(fn: () => Promise<T>, tries = 3): Promise<T> {
   let last: unknown;
   for (let i = 0; i < tries; i += 1) {
@@ -140,20 +100,32 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 
 async function cefrSafe(level: string, page: number, lang: string): Promise<CatalogPage> {
   try {
-    // Сервер при недоступном Gutendex отвечает около 50 с — не держим пользователя, через 12 с показываем запасную полку.
     return await withTimeout(catalogCefr(level, page, lang), 12000);
   } catch (e) {
-    const list = CEFR_FALLBACK[level] ?? [];
+    const list = searchMultiSourceCatalog('', { level: level as CatalogLevel }).filter((x) => x.gutenbergId);
     if (page > 1 || !list.length || (lang && lang !== 'en')) throw e;
     const results: CatalogBook[] = list.map((c) => ({
-      id: c.id,
+      id: c.gutenbergId as number,
       title: c.title,
-      authors: c.authors,
+      authors: c.author,
       languages: ['en'],
       cefr: level,
     }));
     return { results, count: results.length, query: level, next: false };
   }
+}
+
+const openUrl = (url: string) => {
+  void Linking.openURL(url).catch(() => undefined);
+};
+
+function LevelBadge({ level, styles }: { level: string; styles: { levelBadge: object; levelBadgeText: object } }) {
+  const color = CEFR_COLORS[level as CefrLevel] ?? colors.accent;
+  return (
+    <View style={[styles.levelBadge, { backgroundColor: color }]}>
+      <Text style={styles.levelBadgeText}>{level}</Text>
+    </View>
+  );
 }
 
 export function FreeBooksScreen({
@@ -172,7 +144,9 @@ export function FreeBooksScreen({
   const [mode, setMode] = useState<Mode>('popular');
   const [lang, setLang] = useState('en');
   const [query, setQuery] = useState('');
-  const [level, setLevel] = useState('A1');
+  const [submitted, setSubmitted] = useState('');
+  const [levelFilter, setLevelFilter] = useState<CatalogLevel | ''>('');
+  const [access, setAccess] = useState<Access>('all');
   const [page, setPage] = useState(1);
   const [books, setBooks] = useState<CatalogBook[]>([]);
   const [count, setCount] = useState(0);
@@ -181,14 +155,17 @@ export function FreeBooksScreen({
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState('');
+  const [sourcesOpen, setSourcesOpen] = useState(false);
   const seq = useRef(0);
+
+  const showGutenberg = access !== 'paid';
 
   const load = useCallback(
     async (nextMode: Mode, nextPage: number, append: boolean, opts: { lang?: string; level?: string; query?: string } = {}) => {
       const my = ++seq.current;
       const useLang = opts.lang ?? lang;
-      const useLevel = opts.level ?? level;
-      const useQuery = (opts.query ?? query).trim();
+      const useLevel = opts.level ?? levelFilter;
+      const useQuery = (opts.query ?? submitted).trim();
       setError(null);
       setLoading(true);
       if (!append) {
@@ -212,16 +189,16 @@ export function FreeBooksScreen({
         if (my === seq.current) {
           const msg = e instanceof Error ? e.message : String(e);
           setError(
-            msg.includes('unreachable') || msg.includes('503')
-              ? 'Каталог книг в интернете сейчас не отвечает. Попробуйте ещё раз чуть позже или загрузите файл книги с устройства.'
-              : 'Каталог недоступен: ' + msg,
+            msg.includes('unreachable') || msg.includes('503') || msg.includes('timeout')
+              ? 'Живой каталог Project Gutenberg сейчас не отвечает. Ниже — книги Gutenberg из нашего каталога и другие источники.'
+              : 'Каталог Project Gutenberg недоступен: ' + msg,
           );
         }
       } finally {
         if (my === seq.current) setLoading(false);
       }
     },
-    [lang, level, query],
+    [lang, levelFilter, submitted],
   );
 
   const booted = useRef(false);
@@ -231,21 +208,46 @@ export function FreeBooksScreen({
     void load('popular', 1, false);
   }, [load]);
 
-  const switchMode = (next: Mode) => {
-    setMode(next);
-    setStatus('');
-    if (next === 'popular') void load('popular', 1, false);
-    else if (next === 'cefr') void load('cefr', 1, false);
-    else setError(null);
+  /** Пересчитать режим живого Gutenberg по текущим фильтрам. */
+  const refreshLive = (q: string, lv: CatalogLevel | '', nextLang = lang) => {
+    if (q.trim()) {
+      setMode('search');
+      void load('search', 1, false, { query: q, lang: nextLang });
+    } else if (lv) {
+      setMode('cefr');
+      void load('cefr', 1, false, { level: lv, lang: nextLang });
+    } else {
+      setMode('popular');
+      void load('popular', 1, false, { lang: nextLang });
+    }
   };
 
-  const importBook = async (book: CatalogBook) => {
+  const submitSearch = () => {
+    const q = query.trim();
+    setSubmitted(q);
+    setStatus('');
+    refreshLive(q, levelFilter);
+  };
+
+  const clearSearch = () => {
+    setQuery('');
+    setSubmitted('');
+    refreshLive('', levelFilter);
+  };
+
+  const pickLevel = (lv: CatalogLevel | '') => {
+    setLevelFilter(lv);
+    refreshLive(submitted, lv);
+  };
+
+  const importBook = async (id: number, title: string, bookLang?: string) => {
     setError(null);
     setStatus('');
-    setBusyId(book.id);
+    setBusyId(id);
     try {
-      const imported = await importCatalogBook(book.id, { title: book.title, lang: lang || book.languages?.[0] || 'en' });
-      setStatus('«' + imported.title + '» на полке — открываем чтение.');
+      const imported = await importCatalogBook(id, { title, lang: lang || bookLang || 'en' });
+      setStatus('«' + imported.title + '» на полке — определяем уровень CEFR и открываем чтение.');
+      void ensureBookCefr(imported.text_id);
       nav.navigate('BookReader', { id: imported.text_id, title: imported.title, position: 0, fromBasket });
     } catch (e) {
       setError('Не удалось скачать книгу: ' + (e instanceof Error ? e.message : String(e)));
@@ -254,116 +256,224 @@ export function FreeBooksScreen({
     }
   };
 
+  const local = useMemo(
+    () => searchMultiSourceCatalog(submitted, { level: levelFilter, access }),
+    [submitted, levelFilter, access],
+  );
+  const liveIds = useMemo(() => new Set(books.map((b) => b.id)), [books]);
+  // Из встроенного каталога показываем Gutenberg-книги только если их нет в живой выдаче.
+  const localShown = local.filter((e) => !(e.gutenbergId && showGutenberg && liveIds.has(e.gutenbergId)));
+  const gutLevel = (id: number): CatalogLevel | undefined =>
+    searchMultiSourceCatalog('').find((e) => e.gutenbergId === id)?.level;
+
   const rootLabel = fromBasket ? (isTeacher ? 'Корзина ДЗ' : 'Задания') : 'Наборы';
+  const gut = SOURCE_BY_ID.gutenberg;
+
+  const renderEntry = (e: CatalogEntry) => {
+    const src = SOURCE_BY_ID[e.source];
+    const paid = src.access === 'paid';
+    return (
+      <View key={e.id} style={s.card}>
+        <View style={s.cardHead}>
+          <Text style={[s.cardTitle, { flex: 1 }]}>{e.title}</Text>
+          <LevelBadge level={e.level} styles={s} />
+        </View>
+        <Text style={s.muted}>{e.author}</Text>
+        <Text style={s.muted}>{e.note}</Text>
+        <View style={s.badges}>
+          <Pressable style={[s.srcBadge, paid && s.srcBadgePaid]} onPress={() => openUrl(src.url)} accessibilityRole="link">
+            <Text style={s.srcBadgeText}>{src.badge} ↗</Text>
+          </Pressable>
+          <Text style={s.accessText}>{paid ? '💳 платная серия' : '🆓 бесплатно'}</Text>
+        </View>
+        {e.gutenbergId ? (
+          <Pressable
+            style={[s.download, busyId !== null && { opacity: 0.6 }]}
+            disabled={busyId !== null}
+            onPress={() => void importBook(e.gutenbergId as number, e.title, 'en')}
+          >
+            {busyId === e.gutenbergId ? <ActivityIndicator color={colors.onAccent} /> : <Text style={s.downloadText}>📖 ОТКРЫТЬ В ЧИТАЛКЕ</Text>}
+          </Pressable>
+        ) : paid ? (
+          <Pressable style={s.buy} onPress={() => openUrl(e.url)}>
+            <Text style={s.buyText}>🛒 Купить у издателя</Text>
+          </Pressable>
+        ) : (
+          <>
+            <Pressable style={s.site} onPress={() => openUrl(e.url)}>
+              <Text style={s.siteText}>🌐 Открыть на сайте</Text>
+            </Pressable>
+            <Text style={s.hintSmall}>Скачанный на сайте файл TXT / EPUB / PDF можно загрузить в «Мои книги» кнопкой «Загрузить книгу».</Text>
+          </>
+        )}
+      </View>
+    );
+  };
 
   return (
     <PathScaffold
-      title="Свободные книги"
+      title="Каталог книг A1–C2"
       crumbs={[
         { label: rootLabel, onPress: () => nav.goBack() },
         { label: 'Книги', onPress: () => nav.goBack() },
-        { label: 'Из интернета' },
+        { label: 'Каталог A1–C2' },
       ]}
       onBack={() => nav.goBack()}
     >
       <Text style={s.lead}>
-        Каталог Project Gutenberg. Выберите книгу — сервер скачает её и положит на вашу полку, здесь же можно будет читать.
+        Один поиск по открытым библиотекам и издательским сериям адаптированных книг. У каждой книги указан источник —
+        нажмите на бейдж источника, чтобы открыть сайт платформы.
       </Text>
 
-      <Text style={s.label}>Язык</Text>
-      <View style={s.chips}>
-        {LANGS.map((item) => (
-          <Chip
-            key={item.id || 'any'}
-            label={item.label}
-            active={lang === item.id}
-            onPress={() => {
-              setLang(item.id);
-              if (mode !== 'search' || query.trim()) void load(mode, 1, false, { lang: item.id });
-            }}
-          />
-        ))}
-      </View>
+      {/* Источники книг */}
+      <Pressable style={s.sourcesToggle} onPress={() => setSourcesOpen((v) => !v)}>
+        <Text style={s.sourcesToggleText}>{sourcesOpen ? '▾' : '▸'} Источники книг · {CATALOG_SOURCES.length}</Text>
+      </Pressable>
+      {sourcesOpen ? (
+        <View style={s.sourcesBox}>
+          {CATALOG_SOURCES.map((src) => (
+            <Pressable key={src.id} style={s.sourceRow} onPress={() => openUrl(src.url)} accessibilityRole="link">
+              <Text style={s.srcBadgeText}>{src.badge} ↗</Text>
+              <Text style={s.hintSmall}>
+                {src.access === 'paid' ? '💳 ' : '🆓 '}
+                {src.levels} · {src.note}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : (
+        <View style={s.sourcesStrip}>
+          {CATALOG_SOURCES.map((src) => (
+            <Pressable key={src.id} style={[s.srcBadge, src.access === 'paid' && s.srcBadgePaid]} onPress={() => openUrl(src.url)}>
+              <Text style={s.srcBadgeText}>{src.badge} ↗</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
 
-      <View style={s.chips}>
-        <Chip label="Популярные" active={mode === 'popular'} onPress={() => switchMode('popular')} />
-        <Chip label="🔎 Поиск" active={mode === 'search'} onPress={() => switchMode('search')} />
-        <Chip label="По уровню" active={mode === 'cefr'} onPress={() => switchMode('cefr')} />
+      {/* Единый поиск */}
+      <View style={s.search}>
+        <TextInput
+          style={s.input}
+          placeholder="Название, автор или источник"
+          placeholderTextColor={colors.muted}
+          value={query}
+          onChangeText={setQuery}
+          onSubmitEditing={submitSearch}
+          returnKeyType="search"
+        />
+        <Button title="Найти" disabled={loading && !query.trim()} onPress={submitSearch} />
       </View>
-
-      {mode === 'search' ? (
-        <View style={s.search}>
-          <TextInput
-            style={s.input}
-            placeholder="Название или автор"
-            placeholderTextColor={colors.muted}
-            value={query}
-            onChangeText={setQuery}
-            onSubmitEditing={() => query.trim() && void load('search', 1, false)}
-            returnKeyType="search"
-          />
-          <Button title="Найти" disabled={!query.trim() || loading} onPress={() => void load('search', 1, false)} />
+      {submitted ? (
+        <View style={s.chips}>
+          <Text style={s.muted}>Поиск: «{submitted}»</Text>
+          <Chip label="✖ Сбросить" onPress={clearSearch} />
         </View>
       ) : null}
 
-      {mode === 'cefr' ? (
-        <View style={s.chips}>
-          {LEVELS.map((item) => (
-            <Chip
-              key={item}
-              label={item}
-              active={level === item}
-              onPress={() => {
-                setLevel(item);
-                void load('cefr', 1, false, { level: item });
-              }}
-            />
-          ))}
-        </View>
+      <Text style={s.label}>Уровень</Text>
+      <View style={s.chips}>
+        <Chip label="Все" active={!levelFilter} onPress={() => pickLevel('')} />
+        {LEVELS.map((lv) => (
+          <Chip key={lv} label={lv} active={levelFilter === lv} color={CEFR_COLORS[lv]} onPress={() => pickLevel(lv)} />
+        ))}
+      </View>
+
+      <Text style={s.label}>Источники</Text>
+      <View style={s.chips}>
+        <Chip label="Все источники" active={access === 'all'} onPress={() => setAccess('all')} />
+        <Chip label="Бесплатные" active={access === 'free'} onPress={() => setAccess('free')} />
+        <Chip label="Издательства (купить)" active={access === 'paid'} onPress={() => setAccess('paid')} />
+      </View>
+
+      {showGutenberg ? (
+        <>
+          <Text style={s.label}>Язык живого поиска Gutenberg</Text>
+          <View style={s.chips}>
+            {LANGS.map((item) => (
+              <Chip
+                key={item.id || 'any'}
+                label={item.label}
+                active={lang === item.id}
+                onPress={() => {
+                  setLang(item.id);
+                  if (mode !== 'search' || submitted) refreshLive(submitted, levelFilter, item.id);
+                }}
+              />
+            ))}
+          </View>
+        </>
       ) : null}
 
       {status ? <Text style={s.status}>{status}</Text> : null}
       {error ? (
         <View style={{ marginTop: 8 }}>
           <Notice tone="warn" text={error} />
-          <Button small kind="secondary" title="↻ Повторить" onPress={() => void load(mode, 1, false)} />
+          <Button small kind="secondary" title="↻ Повторить" onPress={() => refreshLive(submitted, levelFilter)} />
         </View>
       ) : null}
 
-      <Text style={s.section}>
-        {mode === 'cefr' ? 'Подборка ' + level : mode === 'search' ? 'Результаты' : 'Популярные'}
-        {count ? ' · ' + count : ''}
-      </Text>
-      {loading && books.length === 0 ? <ActivityIndicator color={colors.accent} /> : null}
-      {!loading && books.length === 0 && !error && (mode !== 'search' || query.trim()) ? (
-        <Text style={s.hint}>Ничего не нашлось — попробуйте другой запрос или язык.</Text>
-      ) : null}
-      {mode === 'search' && !query.trim() && books.length === 0 ? (
-        <Text style={s.hint}>Введите название или автора и нажмите «Найти».</Text>
-      ) : null}
-
-      {books.map((book) => (
-        <View key={book.id + '-' + (book.cefr ?? '')} style={s.card}>
-          <Text style={s.cardTitle}>{book.title}</Text>
-          <Text style={s.muted}>
-            {book.authors || 'Автор не указан'}
-            {book.languages?.length ? ' · ' + book.languages.join(', ').toUpperCase() : ''}
-            {book.download_count ? ' · ↓' + book.download_count : ''}
+      {/* Живой Project Gutenberg */}
+      {showGutenberg ? (
+        <>
+          <Text style={s.section}>
+            🌐 Project Gutenberg · {mode === 'cefr' ? 'подборка ' + levelFilter : mode === 'search' ? 'результаты поиска' : 'популярные'}
+            {count ? ' · ' + count : ''}
           </Text>
-          {book.cefr ? <Text style={s.badge}>{book.cefr}</Text> : null}
-          <Pressable style={[s.download, busyId !== null && { opacity: 0.6 }]} disabled={busyId !== null} onPress={() => void importBook(book)}>
-            {busyId === book.id ? <ActivityIndicator color={colors.onAccent} /> : <Text style={s.downloadText}>⇩ СКАЧАТЬ НА ПОЛКУ</Text>}
-          </Pressable>
-        </View>
-      ))}
-
-      {hasMore ? (
-        <View style={{ marginTop: 10 }}>
-          <Button kind="secondary" small title={loading ? 'Загружаем…' : 'Ещё →'} disabled={loading} onPress={() => void load(mode, page + 1, true)} />
-        </View>
+          {loading && books.length === 0 ? <ActivityIndicator color={colors.accent} /> : null}
+          {!loading && books.length === 0 && !error ? <Text style={s.hint}>В живом каталоге ничего не нашлось.</Text> : null}
+          {books
+            .filter((b) => !levelFilter || !b.cefr || b.cefr.toUpperCase().startsWith(levelFilter) || mode === 'cefr')
+            .map((book) => {
+              const lv = book.cefr ? book.cefr.toUpperCase().slice(0, 2) : mode === 'cefr' ? levelFilter : gutLevel(book.id);
+              return (
+                <View key={'live-' + book.id} style={s.card}>
+                  <View style={s.cardHead}>
+                    <Text style={[s.cardTitle, { flex: 1 }]}>{book.title}</Text>
+                    {lv ? <LevelBadge level={lv} styles={s} /> : null}
+                  </View>
+                  <Text style={s.muted}>
+                    {book.authors || 'Автор не указан'}
+                    {book.languages?.length ? ' · ' + book.languages.join(', ').toUpperCase() : ''}
+                    {book.download_count ? ' · ↓' + book.download_count : ''}
+                  </Text>
+                  <View style={s.badges}>
+                    <Pressable style={s.srcBadge} onPress={() => openUrl(gut.url)} accessibilityRole="link">
+                      <Text style={s.srcBadgeText}>{gut.badge} ↗</Text>
+                    </Pressable>
+                    <Pressable onPress={() => openUrl('https://www.gutenberg.org/ebooks/' + book.id)}>
+                      <Text style={s.linkText}>страница книги ↗</Text>
+                    </Pressable>
+                  </View>
+                  <Pressable
+                    style={[s.download, busyId !== null && { opacity: 0.6 }]}
+                    disabled={busyId !== null}
+                    onPress={() => void importBook(book.id, book.title, book.languages?.[0])}
+                  >
+                    {busyId === book.id ? <ActivityIndicator color={colors.onAccent} /> : <Text style={s.downloadText}>📖 ОТКРЫТЬ В ЧИТАЛКЕ</Text>}
+                  </Pressable>
+                </View>
+              );
+            })}
+          {hasMore ? (
+            <View style={{ marginTop: 10 }}>
+              <Button kind="secondary" small title={loading ? 'Загружаем…' : 'Ещё из Gutenberg →'} disabled={loading} onPress={() => void load(mode, page + 1, true)} />
+            </View>
+          ) : null}
+        </>
       ) : null}
 
-      <Text style={s.hint}>Книги общественного достояния · скачивание и очистку текста делает сервер, как в веб-версии.</Text>
+      {/* Встроенный каталог источников */}
+      <Text style={s.section}>
+        {access === 'paid' ? '🏛 Издательские серии' : '📚 Каталог источников'} · {localShown.length}
+      </Text>
+      {localShown.length === 0 ? <Text style={s.hint}>По этим фильтрам во встроенном каталоге ничего нет.</Text> : null}
+      {localShown.map(renderEntry)}
+
+      <Text style={s.hint}>
+        Бесплатные книги можно читать на сайте источника, а скачанный файл — загрузить в «Мои книги». Платные серии
+        адаптированных книг продают издательства — кнопка «Купить у издателя» открывает их официальный каталог.
+      </Text>
     </PathScaffold>
   );
 }
@@ -371,9 +481,9 @@ export function FreeBooksScreen({
 const makeStyles = () =>
   StyleSheet.create({
     lead: { color: colors.muted, fontSize: 15, lineHeight: 21, marginBottom: 8 },
-    label: { color: colors.muted, fontSize: 13, fontWeight: '700', marginTop: 6 },
-    chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6, marginBottom: 4 },
-    search: { flexDirection: 'row', gap: 8, alignItems: 'center', marginTop: 8 },
+    label: { color: colors.muted, fontSize: 13, fontWeight: '700', marginTop: 8 },
+    chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6, marginBottom: 4, alignItems: 'center' },
+    search: { flexDirection: 'row', gap: 8, alignItems: 'center', marginTop: 10 },
     input: {
       flex: 1,
       borderWidth: 1,
@@ -388,6 +498,7 @@ const makeStyles = () =>
     status: { color: colors.accent, fontSize: 14, marginTop: 6 },
     section: { color: colors.text, fontSize: 18, fontWeight: '800', marginTop: 16, marginBottom: 4 },
     hint: { color: colors.muted, fontSize: 13, lineHeight: 18, marginTop: 6 },
+    hintSmall: { color: colors.muted, fontSize: 12, lineHeight: 16, marginTop: 4 },
     card: {
       backgroundColor: colors.card,
       borderColor: colors.line,
@@ -396,19 +507,47 @@ const makeStyles = () =>
       padding: 12,
       marginTop: 10,
     },
+    cardHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
     cardTitle: { color: colors.text, fontSize: 16, fontWeight: '700', lineHeight: 22 },
     muted: { color: colors.muted, fontSize: 13, lineHeight: 18, marginTop: 4 },
-    badge: {
-      alignSelf: 'flex-start',
-      color: colors.accent,
+    badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 8 },
+    levelBadge: { borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 },
+    levelBadgeText: { color: '#ffffff', fontWeight: '800', fontSize: 13 },
+    srcBadge: {
+      borderWidth: 1,
+      borderColor: colors.accent,
       backgroundColor: colors.accentSoft,
-      borderRadius: 8,
-      fontWeight: '700',
-      marginTop: 6,
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      overflow: 'hidden',
+      borderRadius: 999,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
     },
+    srcBadgePaid: { borderColor: '#d9822b' },
+    srcBadgeText: { color: colors.accent, fontWeight: '700', fontSize: 13 },
+    accessText: { color: colors.muted, fontSize: 12 },
+    linkText: { color: colors.accent, fontSize: 12, textDecorationLine: 'underline' },
     download: { backgroundColor: colors.accent, borderRadius: 10, marginTop: 8, paddingVertical: 12, alignItems: 'center' },
     downloadText: { color: colors.onAccent, fontSize: 14, fontWeight: '800' },
+    site: {
+      borderWidth: 1,
+      borderColor: colors.accent,
+      backgroundColor: colors.cardAlt,
+      borderRadius: 10,
+      marginTop: 8,
+      paddingVertical: 11,
+      alignItems: 'center',
+    },
+    siteText: { color: colors.accent, fontSize: 14, fontWeight: '800' },
+    buy: { backgroundColor: '#d9822b', borderRadius: 10, marginTop: 8, paddingVertical: 12, alignItems: 'center' },
+    buyText: { color: '#ffffff', fontSize: 15, fontWeight: '800' },
+    sourcesToggle: { marginTop: 4, paddingVertical: 6 },
+    sourcesToggleText: { color: colors.accent, fontWeight: '800', fontSize: 15 },
+    sourcesStrip: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+    sourcesBox: { gap: 6 },
+    sourceRow: {
+      borderWidth: 1,
+      borderColor: colors.line,
+      borderRadius: 10,
+      padding: 8,
+      backgroundColor: colors.card,
+    },
   });
