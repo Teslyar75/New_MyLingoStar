@@ -320,15 +320,17 @@ export function FreeBooksScreen({
       ]}
       onBack={() => nav.goBack()}
     >
-      <Text style={s.lead}>
-        Один поиск по открытым библиотекам и издательским сериям адаптированных книг. У каждой книги указан источник —
-        нажмите на бейдж источника, чтобы открыть сайт платформы.
-      </Text>
-
       {/* Источники книг */}
-      <Pressable style={s.sourcesToggle} onPress={() => setSourcesOpen((v) => !v)}>
-        <Text style={s.sourcesToggleText}>{sourcesOpen ? '▾' : '▸'} Источники книг · {CATALOG_SOURCES.length}</Text>
-      </Pressable>
+      <View style={s.sourcesToggleRow}>
+        <Pressable
+          style={[s.sourcesToggle, sourcesOpen && s.sourcesToggleOpen]}
+          onPress={() => setSourcesOpen((v) => !v)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: sourcesOpen }}
+        >
+          <Text style={s.sourcesToggleText}>🌐 Источники книг · {CATALOG_SOURCES.length} {sourcesOpen ? '▴' : '▾'}</Text>
+        </Pressable>
+      </View>
       {sourcesOpen ? (
         <View style={s.sourcesBox}>
           {CATALOG_SOURCES.map((src) => (
@@ -341,15 +343,7 @@ export function FreeBooksScreen({
             </Pressable>
           ))}
         </View>
-      ) : (
-        <View style={s.sourcesStrip}>
-          {CATALOG_SOURCES.map((src) => (
-            <Pressable key={src.id} style={[s.srcBadge, src.access === 'paid' && s.srcBadgePaid]} onPress={() => openUrl(src.url)}>
-              <Text style={s.srcBadgeText}>{src.badge} ↗</Text>
-            </Pressable>
-          ))}
-        </View>
-      )}
+      ) : null}
 
       {/* Единый поиск */}
       <View style={s.search}>
@@ -539,10 +533,18 @@ const makeStyles = () =>
     siteText: { color: colors.accent, fontSize: 14, fontWeight: '800' },
     buy: { backgroundColor: '#d9822b', borderRadius: 10, marginTop: 8, paddingVertical: 12, alignItems: 'center' },
     buyText: { color: '#ffffff', fontSize: 15, fontWeight: '800' },
-    sourcesToggle: { marginTop: 4, paddingVertical: 6 },
-    sourcesToggleText: { color: colors.accent, fontWeight: '800', fontSize: 15 },
-    sourcesStrip: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-    sourcesBox: { gap: 6 },
+    sourcesToggleRow: { flexDirection: 'row', marginTop: 4, marginBottom: 4 },
+    sourcesToggle: {
+      borderWidth: 1,
+      borderColor: colors.accent,
+      backgroundColor: colors.accentSoft,
+      borderRadius: 999,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+    },
+    sourcesToggleOpen: { backgroundColor: colors.cardAlt },
+    sourcesToggleText: { color: colors.accent, fontWeight: '800', fontSize: 14 },
+    sourcesBox: { gap: 6, marginTop: 6 },
     sourceRow: {
       borderWidth: 1,
       borderColor: colors.line,
