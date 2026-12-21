@@ -11,7 +11,17 @@ import { LessonBasketProvider } from './src/context/LessonBasketContext';
 import { LanguageProvider } from './src/i18n/LanguageContext';
 import type { BasketStackParams, FrequencyStackParams, PathStackParams, RootTabs } from './src/navigation/types';
 import { BasketHomeScreen, TaskDetailScreen } from './src/screens/BasketScreens';
-import { FrequencyHomeScreen, FrequencySetScreen } from './src/screens/FrequencyScreens';
+import {
+  SetsCefrScreen,
+  SetsFormationScreen,
+  SetsFrequencyScreen,
+  SetsGrammarScreen,
+  SetsFrequencyListScreen,
+  SetsHomeScreen,
+  SetsLevelsScreen,
+  SetsPhrasalScreen,
+  SetsVerbsScreen,
+} from './src/screens/SetsScreens';
 import { LessonPathScreen } from './src/screens/LessonPathScreen';
 import { LevelPathScreen } from './src/screens/LevelPathScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
@@ -29,7 +39,7 @@ const BasketStack = createNativeStackNavigator<BasketStackParams>();
 
 const TAB_GLYPHS: Record<string, string> = {
   PathTab: '🛤️',
-  FrequencyTab: '🔢',
+  FrequencyTab: '📚',
   BasketTab: '🧺',
   Profile: '👤',
 };
@@ -49,8 +59,15 @@ function PathNavigator() {
 function FrequencyNavigator() {
   return (
     <FreqStack.Navigator screenOptions={{ headerShown: false }}>
-      <FreqStack.Screen name="FrequencyHome" component={FrequencyHomeScreen} />
-      <FreqStack.Screen name="FrequencySet" component={FrequencySetScreen} />
+      <FreqStack.Screen name="FrequencyHome" component={SetsHomeScreen} />
+      <FreqStack.Screen name="FrequencySet" component={SetsFrequencyScreen} />
+      <FreqStack.Screen name="SetsLevels" component={SetsLevelsScreen} />
+      <FreqStack.Screen name="SetsFrequency" component={SetsFrequencyListScreen} />
+      <FreqStack.Screen name="SetsCefr" component={SetsCefrScreen} />
+      <FreqStack.Screen name="SetsVerbs" component={SetsVerbsScreen} />
+      <FreqStack.Screen name="SetsGrammar" component={SetsGrammarScreen} />
+      <FreqStack.Screen name="SetsPhrasal" component={SetsPhrasalScreen} />
+      <FreqStack.Screen name="SetsFormation" component={SetsFormationScreen} />
       <FreqStack.Screen name="WordCardPath" component={WordCardPathScreen} />
     </FreqStack.Navigator>
   );
@@ -127,7 +144,7 @@ function MainTabs() {
       screenOptions={{ headerShown: false }}
     >
       <Tab.Screen name="PathTab" component={PathNavigator} options={{ title: 'Путь' }} />
-      <Tab.Screen name="FrequencyTab" component={FrequencyNavigator} options={{ title: 'Частота' }} />
+      <Tab.Screen name="FrequencyTab" component={FrequencyNavigator} options={{ title: 'Наборы' }} />
       <Tab.Screen
         name="BasketTab"
         component={BasketNavigator}

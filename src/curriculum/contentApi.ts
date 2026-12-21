@@ -5,6 +5,7 @@
  */
 import {
   API_URL,
+  apiGet,
   englishCefrLevel,
   getPhrasalVerbs,
   getToken,
@@ -77,23 +78,49 @@ export async function pingServer(): Promise<boolean> {
   }
 }
 
+type CefrPage = Awaited<ReturnType<typeof englishCefrLevel>> & { blocks?: number; pages?: number };
+
+/**
+ * Все слова уровня CEFR. Сервер делит уровень на блоки (`block`, ~50 слов),
+ * внутри блока — страницы (`page`, по 24 слова); `offset`/`limit` этот метод не учитывает,
+ * поэтому идём по block × page (раньше повторно читалась первая страница первого блока).
+ */
 async function loadAllCefr(level: LevelId): Promise<{ words: CefrWord[]; unlocked: boolean; hint?: string }> {
   const words: CefrWord[] = [];
-  let offset = 0;
-  const limit = 120;
+  const seen = new Set<string>();
   let unlocked = true;
   let hint: string | undefined;
-  for (let guard = 0; guard < 200; guard += 1) {
-    const page = await withTimeout(englishCefrLevel(level, { offset, limit, mark: 'all' }));
-    if (page.unlocked === false) {
-      unlocked = false;
-      hint = page.hint;
-      break;
+  const fetchPage = (block: number, page: number) =>
+    withTimeout(
+      apiGet<CefrPage>(
+        `/api/english/cefr/${encodeURIComponent(level)}?block=${block}&page=${page}&page_size=24&mark=all`,
+      ),
+    );
+  const add = (chunk: CefrWord[]) => {
+    for (const w of chunk) {
+      const k = `${w.id || ''}|${w.slug || ''}|${w.word}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      words.push(w);
     }
-    const chunk = (page.words ?? []) as CefrWord[];
-    words.push(...chunk);
-    offset += chunk.length;
-    if (chunk.length === 0 || (page.total != null && offset >= page.total)) break;
+  };
+  const first = await fetchPage(0, 0);
+  if (first.unlocked === false) return { words, unlocked: false, hint: first.hint };
+  add((first.words ?? []) as CefrWord[]);
+  const blocks = Math.max(1, first.blocks ?? 1);
+  for (let block = 0; block < blocks && block < 200; block += 1) {
+    let pages = block === 0 ? Math.max(1, first.pages ?? 1) : 1;
+    for (let page = block === 0 ? 1 : 0; page < pages && page < 50; page += 1) {
+      const res = await fetchPage(block, page);
+      if (res.unlocked === false) {
+        unlocked = false;
+        hint = res.hint;
+        break;
+      }
+      if (block !== 0 && page === 0) pages = Math.max(1, res.pages ?? 1);
+      add((res.words ?? []) as CefrWord[]);
+    }
+    if (!unlocked) break;
   }
   return { words, unlocked, hint };
 }

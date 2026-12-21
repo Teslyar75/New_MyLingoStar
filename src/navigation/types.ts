@@ -12,6 +12,10 @@ export type PathStackParams = {
     blockId?: string;
     itemKey: string;
     taskId?: number;
+    /** Открыто из вкладки «Наборы»: хлебные крошки «Наборы › <набор>». */
+    origin?: 'sets';
+    setTitle?: string;
+    setGroup?: string;
   };
   TeacherLessonBasket: undefined;
 };
@@ -19,6 +23,13 @@ export type PathStackParams = {
 export type FrequencyStackParams = {
   FrequencyHome: undefined;
   FrequencySet: { setId: string; title: string };
+  SetsLevels: undefined;
+  SetsFrequency: undefined;
+  SetsCefr: { level: LevelId };
+  SetsVerbs: undefined;
+  SetsGrammar: undefined;
+  SetsPhrasal: undefined;
+  SetsFormation: undefined;
   WordCardPath: PathStackParams['WordCardPath'];
 };
 

@@ -6,6 +6,7 @@ import { asrStatus } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { pingServer } from '../curriculum/contentApi';
 import { loadProgress } from '../curriculum/progress';
+import { loadSortMarks } from '../curriculum/sortMarks';
 import type { LevelId } from '../curriculum/types';
 
 type ServerState = 'checking' | 'online' | 'offline';
@@ -51,6 +52,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void loadProgress(pilot?.id ?? (demo ? 'demo' : null));
+    void loadSortMarks(pilot?.id ?? (demo ? 'demo' : null));
   }, [pilot?.id, demo]);
 
   const value = useMemo(

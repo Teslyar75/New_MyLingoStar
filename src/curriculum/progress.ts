@@ -27,6 +27,8 @@ export type ItemProgress = {
   /** Лучшая оценка произношения самого слова/фразы (режим «слово»). */
   wordBest?: number;
   known?: boolean;
+  /** Свайп «Не знаю» во вкладке «Наборы» (быстрая сортировка). */
+  sortUnknown?: boolean;
   at?: number;
 };
 
@@ -95,6 +97,15 @@ export function recordWordScore(itemKey: string, score: number) {
 export function setItemKnown(itemKey: string, known: boolean) {
   const e = entry(itemKey);
   e.known = known;
+  e.at = Date.now();
+  persist();
+  emit();
+}
+
+/** Свайп «Не знаю» / снятие отметки в быстрой сортировке наборов. */
+export function setItemSortUnknown(itemKey: string, unknown: boolean) {
+  const e = entry(itemKey);
+  e.sortUnknown = unknown || undefined;
   e.at = Date.now();
   persist();
   emit();
@@ -169,6 +180,9 @@ export function itemStatus(item: PathItem): StatusInfo {
   if (n > 0) {
     const children = item.examples.map((_, i) => exampleStatus(item.key, i));
     const agg = aggregate(children);
+    if (agg.status === 'not_started' && p?.sortUnknown) {
+      return { status: 'needs_review', pct: 0, done: 0, total: n };
+    }
     if (agg.status === 'not_started') {
       if (p?.wordBest !== undefined) {
         return p.wordBest >= PASS_SCORE
@@ -198,6 +212,7 @@ export function itemStatus(item: PathItem): StatusInfo {
         : { status: 'needs_review', pct: p.wordBest, done: 0, total: slots };
     }
     if (p?.known) return { status: 'mastered', pct: 100, done: slots, total: slots };
+    if (p?.sortUnknown) return { status: 'needs_review', pct: 0, done: 0, total: slots };
     if (item.verbMark === 'unknown') return { status: 'needs_review', pct: 0, done: 0, total: slots };
     if (item.verbMark === 'known' || item.serverKnown) return { status: 'in_progress', pct: 50, done: 0, total: slots };
     return { status: 'not_started', pct: 0, done: 0, total: slots };
@@ -212,6 +227,7 @@ export function itemStatus(item: PathItem): StatusInfo {
     );
   }
   if (p?.known) return { status: 'mastered', pct: 100, done: 1, total: 1 };
+  if (p?.sortUnknown) return { status: 'needs_review', pct: 0, done: 0, total: 1 };
   if (item.serverKnown) return { status: 'in_progress', pct: 50, done: 0, total: 1 };
   return { status: 'not_started', pct: 0, done: 0, total: 1 };
 }

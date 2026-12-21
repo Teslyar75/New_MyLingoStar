@@ -84,6 +84,27 @@ export function WordCardPathScreen({ navigation, route }: Props) {
     };
   }, [itemKey]);
 
+  const fromSets = route.params.origin === 'sets';
+  const setsCrumbs = (last: string) => [
+    {
+      label: 'Наборы',
+      onPress: () => (navigation as unknown as { navigate: (name: string) => void }).navigate('FrequencyHome'),
+    },
+    ...(route.params.setGroup
+      ? [
+          {
+            label: route.params.setGroup,
+            onPress: () =>
+              (navigation as unknown as { navigate: (name: string) => void }).navigate(
+                route.params.setGroup === 'Частотные наборы' ? 'SetsFrequency' : 'SetsLevels',
+              ),
+          },
+        ]
+      : []),
+    { label: route.params.setTitle ?? 'Набор', onPress: () => navigation.goBack() },
+    { label: last },
+  ];
+
   const examples = item?.examples ?? [];
   const siblings = ctx?.siblings ?? [];
   const idx = siblings.findIndex((x) => x.key === itemKey);
@@ -141,7 +162,7 @@ export function WordCardPathScreen({ navigation, route }: Props) {
     return (
       <PathScaffold
         title={item.label}
-        crumbs={[
+        crumbs={fromSets ? setsCrumbs(item.label) : [
           { label: 'Путь', onPress: () => navigation.navigate('LevelPath') },
           ...(level ? [{ label: level, onPress: () => navigation.navigate('LevelPath') }] : []),
           ...(level && lessonId
@@ -163,7 +184,7 @@ export function WordCardPathScreen({ navigation, route }: Props) {
           nextSibling
             ? () => {
                 registerItem(nextSibling, { siblings: ctx?.siblings, block: ctx?.block, level: ctx?.level, lessonId: ctx?.lessonId });
-                navigation.replace('WordCardPath', { level, lessonId, blockId: route.params.blockId, itemKey: nextSibling.key, taskId });
+                navigation.replace('WordCardPath', { level, lessonId, blockId: route.params.blockId, itemKey: nextSibling.key, taskId, origin: route.params.origin, setTitle: route.params.setTitle, setGroup: route.params.setGroup });
               }
             : () => navigation.goBack()
         }
@@ -179,13 +200,13 @@ export function WordCardPathScreen({ navigation, route }: Props) {
   const goNextSibling = () => {
     if (!nextSibling) return;
     registerItem(nextSibling, { siblings: ctx?.siblings, block: ctx?.block, level: ctx?.level, lessonId: ctx?.lessonId });
-    navigation.replace('WordCardPath', { level, lessonId, blockId: route.params.blockId, itemKey: nextSibling.key, taskId });
+    navigation.replace('WordCardPath', { level, lessonId, blockId: route.params.blockId, itemKey: nextSibling.key, taskId, origin: route.params.origin, setTitle: route.params.setTitle, setGroup: route.params.setGroup });
   };
 
   return (
     <PathScaffold
       title={item ? item.label : 'Карточка'}
-      crumbs={[
+      crumbs={fromSets ? setsCrumbs(item ? item.label : '…') : [
         { label: 'Путь', onPress: () => navigation.navigate('LevelPath') },
         ...(level ? [{ label: level, onPress: () => navigation.navigate('LevelPath') }] : []),
         ...(level && lessonId
