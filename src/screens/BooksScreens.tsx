@@ -50,6 +50,7 @@ import {
   saveReadingProgress,
 } from '../books/bookStore';
 import type { BookHomework, ReadingProgress } from '../books/bookStore';
+import { pruneOrphanBookHomework } from '../books/basketCleanup';
 import { CEFR_COLORS, CEFR_LEVELS } from '../books/cefrEstimator';
 import type { BookCefrEstimate, CefrLevel } from '../books/cefrEstimator';
 import { TTS_RATES, localeOf, useBookTts } from '../books/bookTts';
@@ -281,6 +282,9 @@ export function BooksScreen({
     try {
       await deleteLibraryBook(id);
       setConfirmDelete(null);
+      // Книги больше нет — убираем из «Корзины ДЗ» задания по чтению этой книги
+      // (и все ДЗ по книгам, если полка опустела).
+      await pruneOrphanBookHomework(isTeacher);
       await load();
     } catch (e) {
       setError('Не удалось удалить книгу: ' + (e instanceof Error ? e.message : String(e)));

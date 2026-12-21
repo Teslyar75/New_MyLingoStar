@@ -1,9 +1,9 @@
 /** Вкладка «Корзина ДЗ»: черновик учителя, выданные/полученные задания, выполнение задания. */
 import { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
-import { practiceTask, practiceTasks, teacherTasks } from '../api/client';
+import { practiceTask } from '../api/client';
 import type { PracticeItem, PracticeTask } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { LearningPath } from '../components/LearningPath';
@@ -19,6 +19,14 @@ import type { BasketStackParams } from '../navigation/types';
 import { colors, useSkinStyles } from '../theme';
 import { Button, Card, Loading, Notice, ProgressBar } from '../ui/kit';
 import { decodeBookHomeworkItem, isBookHomeworkItem, loadReadingProgress } from '../books/bookStore';
+import {
+  canDeleteTask,
+  clearBasketTasks,
+  loadBasketTasks,
+  loadHiddenTasks,
+  pruneOrphanBookHomework,
+  removeBasketTask,
+} from '../books/basketCleanup';
 import { formatParagraphRanges } from '../books/bookText';
 import { countParagraphWords, formatDurationRu } from '../books/readingTime';
 
@@ -31,24 +39,23 @@ export function BasketHomeScreen({ navigation }: NativeStackScreenProps<BasketSt
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const isTeacher = !!(pilot?.is_teacher || pilot?.is_developer);
+  const scope = pilot?.id ? String(pilot.id) : 'guest';
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [confirmTask, setConfirmTask] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [info, setInfo] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const list = (await practiceTasks()).tasks ?? [];
-      if (isTeacher) {
-        try {
-          const t = (await teacherTasks()).tasks ?? [];
-          const ids = new Set(list.map((x) => x.id));
-          t.forEach((x) => {
-            if (!ids.has(x.id)) list.push(x);
-          });
-        } catch {
-          /* ignore */
-        }
-      }
+      // Автоочистка: ДЗ по книгам, которых больше нет на полке (или если книг нет вовсе),
+      // удаляются из корзины. Назначенные ученику задания не трогаются.
+      const pruned = pilot ? await pruneOrphanBookHomework(isTeacher) : 0;
+      const hidden = await loadHiddenTasks(scope);
+      const list = (await loadBasketTasks(isTeacher)).filter((x) => !hidden.has(x.id));
       setTasks(list);
+      if (pruned) setInfo('Удалены ДЗ по книгам, которых больше нет в «Книгах»: ' + pruned + '.');
     } catch {
       setError(pilot ? 'Не удалось загрузить задания: сервер недоступен.' : 'Войдите в аккаунт или откройте офлайн-демо в профиле.');
     } finally {
@@ -56,7 +63,7 @@ export function BasketHomeScreen({ navigation }: NativeStackScreenProps<BasketSt
     }
     void basket.refreshAssigned();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isTeacher, pilot]);
+  }, [isTeacher, pilot, scope]);
 
   useEffect(() => {
     const unsub = navigation.addListener('focus', () => void load());
@@ -64,6 +71,35 @@ export function BasketHomeScreen({ navigation }: NativeStackScreenProps<BasketSt
   }, [navigation, load]);
 
   const d = basket.draft;
+  const hasAnything = !!d || tasks.length > 0;
+
+  const clearAll = async () => {
+    setBusy(true);
+    setInfo(null);
+    try {
+      basket.clear();
+      const r = await clearBasketTasks(scope, tasks);
+      setConfirmClear(false);
+      setInfo(r.errors.length ? 'Не удалось удалить часть заданий: ' + r.errors.join('; ') : 'Корзина ДЗ очищена.');
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeOne = async (t: PracticeTask) => {
+    setBusy(true);
+    try {
+      await removeBasketTask(scope, t);
+      setConfirmTask(null);
+      setTasks((prev) => prev.filter((x) => x.id !== t.id));
+      await load();
+    } catch (e) {
+      setError('Не удалось удалить задание: ' + (e instanceof Error ? e.message : String(e)));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <PathScaffold
@@ -78,6 +114,21 @@ export function BasketHomeScreen({ navigation }: NativeStackScreenProps<BasketSt
         </Text>
       }
     >
+      {hasAnything ? (
+        <View style={s.actions}>
+          {confirmClear ? (
+            <>
+              <Text style={s.text}>Точно очистить всё?</Text>
+              <Button small kind="danger" title="Да, очистить" disabled={busy} onPress={() => void clearAll()} />
+              <Button small kind="secondary" title="Отмена" onPress={() => setConfirmClear(false)} />
+            </>
+          ) : (
+            <Button small kind="danger" title="🗑 Очистить корзину" disabled={busy || loading} onPress={() => setConfirmClear(true)} />
+          )}
+        </View>
+      ) : null}
+      {info ? <Notice text={info} /> : null}
+
       {d ? (
         <Card>
           <Text style={s.h}>Черновик корзины</Text>
@@ -121,7 +172,30 @@ export function BasketHomeScreen({ navigation }: NativeStackScreenProps<BasketSt
                 {t.deadline ? ` · срок ${t.deadline}` : ''}
               </Text>
               <ProgressBar pct={t.pct ?? 0} />
-              <Button small kind="secondary" title="Открыть задание" onPress={() => navigation.navigate('TaskDetail', { id: t.id })} />
+              <View style={s.actions}>
+                <Button small kind="secondary" title="Открыть задание" onPress={() => navigation.navigate('TaskDetail', { id: t.id })} />
+                {confirmTask === t.id ? (
+                  <>
+                    <Text style={s.muted}>Удалить из корзины?</Text>
+                    <Button small kind="danger" title="Да, удалить" disabled={busy} onPress={() => void removeOne(t)} />
+                    <Button small kind="secondary" title="Отмена" onPress={() => setConfirmTask(null)} />
+                  </>
+                ) : (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Удалить задание из корзины"
+                    hitSlop={8}
+                    disabled={busy}
+                    onPress={() => setConfirmTask(t.id)}
+                    style={s.del}
+                  >
+                    <Text style={s.delText}>✕ Удалить</Text>
+                  </Pressable>
+                )}
+              </View>
+              {!canDeleteTask(t) && confirmTask === t.id ? (
+                <Text style={s.muted}>Задание от преподавателя будет убрано только из вашей корзины.</Text>
+              ) : null}
             </Card>
           </View>
         );
@@ -295,4 +369,13 @@ const makeStyles = () =>
     muted: { color: colors.muted, fontSize: 13 },
     text: { color: colors.text, fontSize: 16, fontWeight: '600' },
     h: { color: colors.text, fontSize: 17, fontWeight: '700' },
+    actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 6, marginBottom: 6 },
+    del: {
+      paddingVertical: 6,
+      paddingHorizontal: 10,
+      borderRadius: 8,
+      borderWidth: 1,
+      borderColor: colors.danger,
+    },
+    delText: { color: colors.danger, fontSize: 13, fontWeight: '700' },
   });
