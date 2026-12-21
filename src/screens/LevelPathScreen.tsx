@@ -5,9 +5,11 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import { LearningPath } from '../components/LearningPath';
 import type { PathNode } from '../components/LearningPath';
+import { LanguagePill } from '../components/LanguagePicker';
 import { PathScaffold } from '../components/PathScaffold';
 import { useBasket } from '../context/LessonBasketContext';
 import { useAppState } from '../context/AppStateContext';
+import { useStudyLanguage } from '../curriculum/languageStore';
 import { getLevelCurriculum, resetCurriculum } from '../curriculum/lessonBuilder';
 import { clearContentCache } from '../curriculum/contentApi';
 import { lessonStatus, levelStatus, useProgressVersion } from '../curriculum/progress';
@@ -22,19 +24,26 @@ type Props = NativeStackScreenProps<PathStackParams, 'LevelPath'>;
 export function LevelPathScreen({ navigation }: Props) {
   const s = useSkinStyles(makeStyles);
   const { level, setLevel, checkConnection } = useAppState();
+  const { lang } = useStudyLanguage();
   const basket = useBasket();
+  const availLevels = lang.cefrLevels;
+  const activeLevel = availLevels.includes(level) ? level : availLevels[0];
   useProgressVersion();
   const [data, setData] = useState<{ curriculum: LevelCurriculum; offline: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
 
+  useEffect(() => {
+    if (!availLevels.includes(level)) setLevel(availLevels[0]);
+  }, [availLevels, level, setLevel]);
+
   const load = useCallback(
     async (force = false) => {
       setLoading(true);
-      const d = await getLevelCurriculum(level, force);
+      const d = await getLevelCurriculum(activeLevel, force, lang.code);
       setData(d);
       setLoading(false);
     },
-    [level],
+    [activeLevel, lang.code],
   );
 
   useEffect(() => {
@@ -56,7 +65,7 @@ export function LevelPathScreen({ navigation }: Props) {
     lessons.find((l) => lessonStatus(l).status === 'in_progress') ??
     lessons.find((l) => lessonStatus(l).status !== 'mastered');
 
-  const open = (l: Lesson) => navigation.navigate('LessonPath', { level, lessonId: l.id });
+  const open = (l: Lesson) => navigation.navigate('LessonPath', { level: activeLevel, lessonId: l.id });
 
   const nodes: PathNode[] = lessons.map((l) => {
     const info = lessonStatus(l);
@@ -79,8 +88,9 @@ export function LevelPathScreen({ navigation }: Props) {
 
   return (
     <PathScaffold
-      title="Путь изучения английского"
-      crumbs={[{ label: 'Путь' }, { label: LEVEL_TITLES[level] }]}
+      title={lang.code === 'en' ? 'Путь изучения английского' : 'Путь · ' + lang.name}
+      headerRight={<LanguagePill />}
+      crumbs={[{ label: 'Путь' }, { label: LEVEL_TITLES[activeLevel] }]}
       offline={data?.offline}
       onReconnect={reconnect}
       continueLabel={nextLesson ? `▶ Продолжить путь · Урок ${nextLesson.index}` : '✓ Уровень пройден'}
@@ -88,8 +98,8 @@ export function LevelPathScreen({ navigation }: Props) {
       headerExtra={
         <View style={{ gap: 8 }}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.levels}>
-            {LEVELS.map((lv) => (
-              <Chip key={lv} label={lv} active={lv === level} onPress={() => setLevel(lv)} />
+            {availLevels.map((lv) => (
+              <Chip key={lv} label={lv} active={lv === activeLevel} onPress={() => setLevel(lv)} />
             ))}
           </ScrollView>
           {lvl ? (

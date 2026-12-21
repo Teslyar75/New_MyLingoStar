@@ -1,11 +1,15 @@
 /**
  * Загрузка учебного материала для карты уроков через существующий API
  * (D:\Star Typing Web\backend). Ничего на сервере не меняем — только чтение.
+ * Поддерживает английский (/api/english/*) и все языки Star Typing (/api/languages/{code}/*).
  * Если сервер недоступен, уровень собирается из встроенного офлайн-демо.
  */
 import {
   API_URL,
   apiGet,
+  contentGrammarIndex,
+  contentLookup,
+  contentSetWords,
   englishCefrLevel,
   getPhrasalVerbs,
   getToken,
@@ -16,6 +20,8 @@ import {
   wordById,
 } from '../api/client';
 import type { GrammarLessonRow, PhrasalVerbsResponse, WordFormationResponse } from '../api/client';
+import { getStudyLangCode, onStudyLanguageChange } from './languageStore';
+import type { StudyLangCode } from './languageStore';
 import { demoFrequency, demoLevel } from './openCurriculum';
 import type { Example, FreqSetId, LevelId, PathItem } from './types';
 import { freqTagForRank } from './types';
@@ -31,9 +37,13 @@ export type CefrWord = {
   known?: boolean;
   topic?: string;
   rank?: number;
+  example?: string;
+  example_ru?: string;
+  sentences?: Array<{ en?: string; text?: string; ru?: string; translation?: string }>;
 };
 
 export type LevelSource = {
+  lang: StudyLangCode;
   level: LevelId;
   offline: boolean;
   unlocked: boolean;
@@ -43,11 +53,10 @@ export type LevelSource = {
   phrasal: PhrasalVerbsResponse | null;
   formation: WordFormationResponse | null;
   demo?: ReturnType<typeof demoLevel>;
-  /** Глаголы уровня для блока «Глаголы (12 времён)» (заполняет lessonBuilder). */
   verbs?: PathItem[];
 };
 
-const TIMEOUT_MS = 8000;
+const TIMEOUT_MS = 10000;
 
 function withTimeout<T>(p: Promise<T>, ms = TIMEOUT_MS): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -65,12 +74,11 @@ function withTimeout<T>(p: Promise<T>, ms = TIMEOUT_MS): Promise<T> {
   });
 }
 
-/** Проверка связи с сервером (без авторизации). */
 export async function pingServer(): Promise<boolean> {
   try {
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : undefined;
     const t = setTimeout(() => ctrl?.abort(), 5000);
-    const res = await fetch(`${API_URL}/api/health`, { signal: ctrl?.signal });
+    const res = await fetch(API_URL + '/api/health', { signal: ctrl?.signal });
     clearTimeout(t);
     return res.ok;
   } catch {
@@ -78,32 +86,59 @@ export async function pingServer(): Promise<boolean> {
   }
 }
 
-type CefrPage = Awaited<ReturnType<typeof englishCefrLevel>> & { blocks?: number; pages?: number };
+type CefrPage = Awaited<ReturnType<typeof englishCefrLevel>> & { blocks?: number; pages?: number; page?: number };
 
-/**
- * Все слова уровня CEFR. Сервер делит уровень на блоки (`block`, ~50 слов),
- * внутри блока — страницы (`page`, по 24 слова); `offset`/`limit` этот метод не учитывает,
- * поэтому идём по block × page (раньше повторно читалась первая страница первого блока).
- */
-async function loadAllCefr(level: LevelId): Promise<{ words: CefrWord[]; unlocked: boolean; hint?: string }> {
+async function loadAllCefr(
+  level: LevelId,
+  lang: StudyLangCode = getStudyLangCode(),
+): Promise<{ words: CefrWord[]; unlocked: boolean; hint?: string }> {
   const words: CefrWord[] = [];
   const seen = new Set<string>();
   let unlocked = true;
   let hint: string | undefined;
-  const fetchPage = (block: number, page: number) =>
-    withTimeout(
-      apiGet<CefrPage>(
-        `/api/english/cefr/${encodeURIComponent(level)}?block=${block}&page=${page}&page_size=24&mark=all`,
-      ),
-    );
   const add = (chunk: CefrWord[]) => {
     for (const w of chunk) {
-      const k = `${w.id || ''}|${w.slug || ''}|${w.word}`;
+      const k = (w.id || '') + '|' + (w.slug || '') + '|' + w.word;
       if (seen.has(k)) continue;
       seen.add(k);
       words.push(w);
     }
   };
+
+  if (lang !== 'en') {
+    const fetchPluginPage = (page: number) =>
+      withTimeout(
+        apiGet<CefrPage>(
+          '/api/languages/' + encodeURIComponent(lang) + '/cefr/' + encodeURIComponent(level) + '?page=' + page + '&page_size=100',
+        ),
+      );
+    const first = await fetchPluginPage(1);
+    if (first.unlocked === false) return { words, unlocked: false, hint: first.hint };
+    add((first.words ?? []) as CefrWord[]);
+    const totalPages = Math.min(Math.max(1, first.pages ?? 1), 120);
+    for (let p = 2; p <= totalPages; p += 4) {
+      const batch: Promise<CefrPage>[] = [];
+      for (let k = p; k < p + 4 && k <= totalPages; k += 1) batch.push(fetchPluginPage(k));
+      const results = await Promise.all(batch);
+      for (const res of results) {
+        if (res.unlocked === false) {
+          unlocked = false;
+          hint = res.hint;
+          break;
+        }
+        add((res.words ?? []) as CefrWord[]);
+      }
+      if (!unlocked) break;
+    }
+    return { words, unlocked, hint };
+  }
+
+  const fetchPage = (block: number, page: number) =>
+    withTimeout(
+      apiGet<CefrPage>(
+        '/api/english/cefr/' + encodeURIComponent(level) + '?block=' + block + '&page=' + page + '&page_size=24&mark=all',
+      ),
+    );
   const first = await fetchPage(0, 0);
   if (first.unlocked === false) return { words, unlocked: false, hint: first.hint };
   add((first.words ?? []) as CefrWord[]);
@@ -125,68 +160,90 @@ async function loadAllCefr(level: LevelId): Promise<{ words: CefrWord[]; unlocke
   return { words, unlocked, hint };
 }
 
-const shared: {
-  grammar?: Promise<GrammarLessonRow[]>;
+const grammarCacheByLang = new Map<StudyLangCode, Promise<GrammarLessonRow[]>>();
+const sharedEn: {
   phrasal?: Promise<PhrasalVerbsResponse>;
   formation?: Promise<WordFormationResponse>;
 } = {};
 
-export function loadGrammarIndex(): Promise<GrammarLessonRow[]> {
-  if (!shared.grammar) {
-    shared.grammar = (async () => {
-      const [murphy, advanced] = await Promise.all([
-        withTimeout(grammarIndex('murphy')),
-        withTimeout(grammarIndex('advanced')).catch(() => null),
-      ]);
-      const a = (murphy.lessons ?? []).map((l) => ({ ...l, source: 'murphy' as const }));
-      const b = (advanced?.lessons ?? []).map((l) => ({ ...l, source: 'advanced' as const }));
-      return [...a, ...b];
+export function loadGrammarIndex(lang: StudyLangCode = getStudyLangCode()): Promise<GrammarLessonRow[]> {
+  let cached = grammarCacheByLang.get(lang);
+  if (!cached) {
+    cached = (async () => {
+      if (lang === 'en') {
+        const [murphy, advanced] = await Promise.all([
+          withTimeout(grammarIndex('murphy')),
+          withTimeout(grammarIndex('advanced')).catch(() => null),
+        ]);
+        const a = (murphy.lessons ?? []).map((l) => ({ ...l, source: 'murphy' as const }));
+        const b = (advanced?.lessons ?? []).map((l) => ({ ...l, source: 'advanced' as const }));
+        return [...a, ...b];
+      }
+      const res = await withTimeout(contentGrammarIndex(lang));
+      return (res.lessons ?? []).map((l) => ({ ...l, source: 'murphy' as const }));
     })().catch((e) => {
-      shared.grammar = undefined;
+      grammarCacheByLang.delete(lang);
       throw e;
     });
+    grammarCacheByLang.set(lang, cached);
   }
-  return shared.grammar;
+  return cached;
 }
 
 function loadPhrasal(): Promise<PhrasalVerbsResponse> {
-  if (!shared.phrasal) {
-    shared.phrasal = withTimeout(getPhrasalVerbs()).catch((e) => {
-      shared.phrasal = undefined;
+  if (!sharedEn.phrasal) {
+    sharedEn.phrasal = withTimeout(getPhrasalVerbs()).catch((e) => {
+      sharedEn.phrasal = undefined;
       throw e;
     });
   }
-  return shared.phrasal;
+  return sharedEn.phrasal;
 }
 
 function loadFormation(): Promise<WordFormationResponse> {
-  if (!shared.formation) {
-    shared.formation = withTimeout(getWordFormation()).catch((e) => {
-      shared.formation = undefined;
+  if (!sharedEn.formation) {
+    sharedEn.formation = withTimeout(getWordFormation()).catch((e) => {
+      sharedEn.formation = undefined;
       throw e;
     });
   }
-  return shared.formation;
+  return sharedEn.formation;
 }
 
-const levelCache = new Map<LevelId, Promise<LevelSource>>();
+const levelCache = new Map<string, Promise<LevelSource>>();
 
-export function loadLevelSource(level: LevelId, force = false): Promise<LevelSource> {
-  if (force) levelCache.delete(level);
-  let p = levelCache.get(level);
+export function loadLevelSource(
+  level: LevelId,
+  force = false,
+  lang: StudyLangCode = getStudyLangCode(),
+): Promise<LevelSource> {
+  const cacheKey = lang + ':' + level;
+  if (force) levelCache.delete(cacheKey);
+  let p = levelCache.get(cacheKey);
   if (!p) {
     p = (async (): Promise<LevelSource> => {
       try {
-        const cefr = await loadAllCefr(level);
+        const cefr = await loadAllCefr(level, lang);
         const [grammar, phrasal, formation] = await Promise.all([
-          loadGrammarIndex().catch(() => [] as GrammarLessonRow[]),
-          loadPhrasal().catch(() => null),
-          loadFormation().catch(() => null),
+          loadGrammarIndex(lang).catch(() => [] as GrammarLessonRow[]),
+          lang === 'en' ? loadPhrasal().catch(() => null) : Promise.resolve(null),
+          lang === 'en' ? loadFormation().catch(() => null) : Promise.resolve(null),
         ]);
         if (cefr.words.length === 0 && cefr.unlocked) throw new Error('empty level');
-        return { level, offline: false, unlocked: cefr.unlocked, hint: cefr.hint, words: cefr.words, grammar, phrasal, formation };
+        return {
+          lang,
+          level,
+          offline: false,
+          unlocked: cefr.unlocked,
+          hint: cefr.hint,
+          words: cefr.words,
+          grammar,
+          phrasal,
+          formation,
+        };
       } catch {
         return {
+          lang,
           level,
           offline: true,
           unlocked: true,
@@ -194,45 +251,57 @@ export function loadLevelSource(level: LevelId, force = false): Promise<LevelSou
           grammar: [],
           phrasal: null,
           formation: null,
-          demo: demoLevel(level),
+          demo: lang === 'en' ? demoLevel(level) : undefined,
         };
       }
     })();
-    levelCache.set(level, p);
+    levelCache.set(cacheKey, p);
   }
   return p;
 }
 
 export function clearContentCache() {
   levelCache.clear();
-  shared.grammar = undefined;
-  shared.phrasal = undefined;
-  shared.formation = undefined;
+  grammarCacheByLang.clear();
+  sharedEn.phrasal = undefined;
+  sharedEn.formation = undefined;
   freqRank.clear();
+  detailCache.clear();
 }
 
-// --- Частотные наборы -------------------------------------------------------
+onStudyLanguageChange(() => {
+  freqRank.clear();
+});
 
 const freqRank = new Map<string, number>();
 
 export async function loadFrequencySet(
-  setId: FreqSetId,
+  setId: FreqSetId | string,
   max = 20000,
+  lang: StudyLangCode = getStudyLangCode(),
 ): Promise<{ items: PathItem[]; offline: boolean; total: number }> {
   try {
     const items: PathItem[] = [];
     let offset = 0;
-    const limit = 120;
+    const limit = lang === 'en' ? 120 : 100;
     let total = 0;
+    const prefix = lang === 'en' ? '' : lang + ':';
     while (offset < max) {
-      const page = await withTimeout(setWords(setId, { offset, limit, mark: 'all' }));
+      const page =
+        lang === 'en'
+          ? await withTimeout(setWords(setId, { offset, limit, mark: 'all' }))
+          : await withTimeout(contentSetWords(lang, setId, { offset, limit }));
       total = page.total ?? total;
       const rows = page.items ?? [];
       for (const r of rows) {
         const rank = r.rank ?? offset + 1;
-        if (r.slug) freqRank.set(r.slug, rank);
+        if (r.slug) freqRank.set(lang + ':' + r.slug, rank);
+        const rawSentences = (r as { sentences?: Array<{ en?: string; text?: string; ru?: string; translation?: string }> }).sentences ?? [];
+        const examples: Example[] = rawSentences
+          .map((s) => ({ en: s.text || s.en || '', ru: s.ru || s.translation || '' }))
+          .filter((s) => s.en);
         items.push({
-          key: `w:${r.id || r.slug || r.word}`,
+          key: prefix + 'w:' + (r.id || r.slug || r.word),
           kind: 'word',
           wordId: r.id || undefined,
           slug: r.slug,
@@ -240,9 +309,14 @@ export async function loadFrequencySet(
           ipa: r.ipa,
           translation: r.translation ?? r.ru,
           rank,
-          freqTag: setId === 'dev-interview' ? 'dev-interview' : freqTagForRank(rank) ?? setId,
+          freqTag:
+            lang === 'en'
+              ? setId === 'dev-interview'
+                ? 'dev-interview'
+                : freqTagForRank(rank) ?? (setId as FreqSetId)
+              : undefined,
           serverKnown: !!r.known,
-          examples: [],
+          examples,
         });
       }
       offset += rows.length;
@@ -251,41 +325,52 @@ export async function loadFrequencySet(
     if (items.length === 0) throw new Error('empty');
     return { items, offline: false, total };
   } catch {
-    const items = demoFrequency(setId);
-    return { items, offline: true, total: items.length };
+    if (lang === 'en') {
+      const items = demoFrequency(setId as FreqSetId);
+      return { items, offline: true, total: items.length };
+    }
+    return { items: [], offline: true, total: 0 };
   }
 }
 
-/** Ранг частотности слова по slug, если частотный набор уже загружен. */
-export function knownRank(slug?: string): number | undefined {
-  return slug ? freqRank.get(slug) : undefined;
+export function knownRank(slug?: string, lang: StudyLangCode = getStudyLangCode()): number | undefined {
+  return slug ? freqRank.get(lang + ':' + slug) : undefined;
 }
-
-// --- Карточка слова: примеры ---------------------------------------------------
 
 const detailCache = new Map<string, PathItem>();
 
-export async function loadWordDetail(item: PathItem): Promise<PathItem> {
+export async function loadWordDetail(item: PathItem, lang: StudyLangCode = getStudyLangCode()): Promise<PathItem> {
   if (item.kind !== 'word') return item;
-  if (item.examples.length > 0 && item.ipa) return item;
-  const cached = detailCache.get(item.key);
+  if (item.examples.length > 0 && (lang !== 'en' || item.ipa)) return item;
+  const cacheKey = lang + ':' + item.key;
+  const cached = detailCache.get(cacheKey);
   if (cached) return { ...item, ...cached, key: item.key };
   try {
-    const d = item.wordId ? await withTimeout(wordById(item.wordId)) : await withTimeout(lookupWord(item.label));
-    const sentences: Example[] = (d.sentences ?? []).map((s) => ({ en: s.en, ru: s.ru }));
+    const d =
+      lang === 'en'
+        ? item.wordId
+          ? await withTimeout(wordById(item.wordId))
+          : await withTimeout(lookupWord(item.label))
+        : await withTimeout(contentLookup(lang, item.label));
+    const sentences: Example[] = (d.sentences ?? [])
+      .map((s) => ({
+        en: (s as { text?: string; en?: string }).text || s.en || '',
+        ru: s.ru || (s as { translation?: string }).translation || '',
+      }))
+      .filter((s) => s.en);
     if (sentences.length === 0 && d.example) sentences.push({ en: d.example, ru: d.example_ru });
     const patch: PathItem = {
       ...item,
       wordId: d.id || item.wordId,
       ipa: d.ipa || item.ipa,
-      translation: d.translation || item.translation,
+      translation: d.translation || (d as { ru?: string }).ru || item.translation,
       pos: d.pos || item.pos,
       rank: d.rank ?? item.rank,
-      freqTag: item.freqTag ?? freqTagForRank(d.rank),
+      freqTag: lang === 'en' ? item.freqTag ?? freqTagForRank(d.rank) : item.freqTag,
       serverKnown: d.known ?? item.serverKnown,
       examples: sentences.length ? sentences : item.examples,
     };
-    detailCache.set(item.key, patch);
+    detailCache.set(cacheKey, patch);
     return patch;
   } catch {
     return item;

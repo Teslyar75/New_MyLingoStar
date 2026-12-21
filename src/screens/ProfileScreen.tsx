@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { API_URL } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { LanguageSelectorCard } from '../components/LanguagePicker';
 import { PathScaffold } from '../components/PathScaffold';
 import { useAppState } from '../context/AppStateContext';
 import { STATUS_COLORS, STATUS_LABELS } from '../curriculum/types';
@@ -28,6 +29,8 @@ export function ProfileScreen() {
           <Text style={s.muted}>Вы не вошли. Прогресс демо хранится только на этом устройстве.</Text>
         )}
       </Card>
+
+      <LanguageSelectorCard />
 
       <Card>
         <SkinSection hint="Цвета и форма приложения — те же скины, что в Star Typing. Нажмите на плитку, чтобы сразу перекрасить приложение. Выбор сохраняется на этом устройстве." />

@@ -8,7 +8,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
+import { LanguagePill } from '../components/LanguagePicker';
 import { PathScaffold } from '../components/PathScaffold';
+import { useStudyLanguage } from '../curriculum/languageStore';
 import { SwipeGrammarLesson } from '../components/SwipeGrammarLesson';
 import { SwipeWordRow } from '../components/SwipeWordRow';
 import {
@@ -138,6 +140,7 @@ function serverInfo(known: number, total: number, pct?: number): StatusInfo {
 
 export function SetsHomeScreen({ navigation }: NativeStackScreenProps<FrequencyStackParams, 'FrequencyHome'>) {
   const s = useSkinStyles(makeStyles);
+  const { lang } = useStudyLanguage();
   useProgressVersion();
   useSortMarksVersion();
   const [hub, setHub] = useState<HubData | null>(null);
@@ -145,46 +148,58 @@ export function SetsHomeScreen({ navigation }: NativeStackScreenProps<FrequencyS
   const [local, setLocal] = useState<Partial<Record<'verbs' | 'grammar' | 'phrasal' | 'formation', StatusInfo>>>({});
 
   const load = useCallback(async () => {
-    const h = await loadSetsHub();
+    setHub(null);
+    setCounts({});
+    setLocal({});
+    const h = await loadSetsHub(lang.code);
     setHub(h);
-    void loadVerbsSet().then((r) => {
-      setCounts((c) => ({ ...c, verbs: r.items.length }));
-      setLocal((c) => ({ ...c, verbs: aggregate(r.items.map(itemStatus)) }));
-    });
-    void loadGrammarSet().then((r) => {
-      setCounts((c) => ({
-        ...c,
-        grammar: r.items.length,
-        grammarMurphy: r.items.filter((x) => x.grammarSource !== 'advanced').length,
-        grammarAdvanced: r.items.filter((x) => x.grammarSource === 'advanced').length,
-      }));
-      setLocal((c) => ({ ...c, grammar: aggregate(r.items.map(itemStatus)) }));
-    });
-    void loadPhrasalSet().then((r) => {
-      setCounts((c) => ({ ...c, phrasal: r.items.length }));
-      setLocal((c) => ({ ...c, phrasal: aggregate(r.items.map(itemStatus)) }));
-    });
-    void loadFormationSet().then((r) => {
-      setCounts((c) => ({ ...c, formation: r.items.length }));
-      setLocal((c) => ({ ...c, formation: aggregate(r.items.map(itemStatus)) }));
-    });
-  }, []);
+    if (lang.hasVerbs) {
+      void loadVerbsSet().then((r) => {
+        setCounts((c) => ({ ...c, verbs: r.items.length }));
+        setLocal((c) => ({ ...c, verbs: aggregate(r.items.map(itemStatus)) }));
+      });
+    }
+    if (lang.hasGrammar) {
+      void loadGrammarSet(false, lang.code).then((r) => {
+        setCounts((c) => ({
+          ...c,
+          grammar: r.items.length,
+          grammarMurphy: r.items.filter((x) => x.grammarSource !== 'advanced').length,
+          grammarAdvanced: r.items.filter((x) => x.grammarSource === 'advanced').length,
+        }));
+        setLocal((c) => ({ ...c, grammar: aggregate(r.items.map(itemStatus)) }));
+      });
+    }
+    if (lang.hasPhrasal) {
+      void loadPhrasalSet().then((r) => {
+        setCounts((c) => ({ ...c, phrasal: r.items.length }));
+        setLocal((c) => ({ ...c, phrasal: aggregate(r.items.map(itemStatus)) }));
+      });
+    }
+    if (lang.hasWordFormation) {
+      void loadFormationSet().then((r) => {
+        setCounts((c) => ({ ...c, formation: r.items.length }));
+        setLocal((c) => ({ ...c, formation: aggregate(r.items.map(itemStatus)) }));
+      });
+    }
+  }, [lang.code, lang.hasVerbs, lang.hasGrammar, lang.hasPhrasal, lang.hasWordFormation]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const cefrRows = LEVELS.map((lv) => {
+  const cefrRows = lang.cefrLevels.map((lv) => {
     const row = hub?.cefr.find((r) => r.id === lv);
     return { level: lv, row };
   });
   const freqRows: EnglishSet[] = hub?.sets?.length
     ? hub.sets
-    : FREQ_SETS.map((f) => ({ id: f.id, title: f.title, total: 0, known: 0, unlocked: true }));
+    : lang.code === 'en'
+      ? FREQ_SETS.map((f) => ({ id: f.id, title: f.title, total: 0, known: 0, unlocked: true }))
+      : [];
 
   const cefrTotal = hub?.cefr.reduce((a, r) => a + (r.total ?? 0), 0) ?? 0;
   const cefrKnown = hub?.cefr.reduce((a, r) => a + (r.known ?? 0), 0) ?? 0;
-  // Частотные наборы вложены друг в друга (3000 включает 1000), поэтому сводка — по самому большому.
   const freqBiggest = freqRows.reduce<EnglishSet | null>((best, r) => (!best || (r.total ?? 0) > (best.total ?? 0) ? r : best), null);
   const freqTotal = freqBiggest?.total ?? 0;
   const freqKnown = freqBiggest?.known ?? 0;
@@ -192,6 +207,7 @@ export function SetsHomeScreen({ navigation }: NativeStackScreenProps<FrequencyS
   return (
     <PathScaffold
       title="Наборы"
+      headerRight={<LanguagePill />}
       crumbs={[{ label: 'Наборы' }]}
       offline={hub?.offline}
       onReconnect={() => {
@@ -204,58 +220,82 @@ export function SetsHomeScreen({ navigation }: NativeStackScreenProps<FrequencyS
       <SetTile
         icon="🎓"
         title="Уровни A1–C2"
-        subtitle={`Восемь уровней CEFR${cefrTotal ? ` · ${cefrTotal} слов` : ''}. Каждый следующий открывается на 80% предыдущего.`}
+        subtitle={
+          (lang.cefrLevels.length === 8 ? 'Восемь уровней CEFR' : 'Шесть уровней CEFR') +
+          (cefrTotal ? ' · ' + cefrTotal + ' слов' : '') +
+          '. Словарь по уровням от A1 до C2.'
+        }
         info={serverInfo(cefrKnown, cefrTotal)}
-        countText={hub ? `${plural(cefrRows.length, 'уровень', 'уровня', 'уровней')} · знаю ${cefrKnown} из ${cefrTotal}` : ''}
+        countText={hub ? plural(cefrRows.length, 'уровень', 'уровня', 'уровней') + ' · знаю ' + cefrKnown + ' из ' + cefrTotal : ''}
         onPress={() => navigation.navigate('SetsLevels')}
       />
-      <SetTile
-        icon="🔤"
-        title="Частотные наборы"
-        subtitle="От тысячи самых нужных слов до IT Interview: 1000 → 3000 → 10 000 → 20 000 → IT."
-        info={serverInfo(freqKnown, freqTotal)}
-        countText={hub ? plural(freqRows.length, 'набор', 'набора', 'наборов') : ''}
-        onPress={() => navigation.navigate('SetsFrequency')}
-      />
+      {lang.hasFrequency && freqRows.length > 0 ? (
+        <SetTile
+          icon="🔤"
+          title={lang.setsTitle}
+          subtitle={lang.setsSubtitle}
+          info={serverInfo(freqKnown, freqTotal)}
+          countText={hub ? plural(freqRows.length, 'набор', 'набора', 'наборов') : ''}
+          onPress={() => navigation.navigate('SetsFrequency')}
+        />
+      ) : null}
 
       <Text style={s.section}>📚 ДРУГИЕ НАБОРЫ</Text>
-      <Text style={s.sectionHint}>Как во вкладке «Учить»: глаголы, грамматика, фразовые глаголы, словообразование.</Text>
-      <SetTile
-        icon="🔀"
-        title="Глаголы (12 времён)"
-        subtitle="Склонение глаголов: 12 времён с примерами и проверкой произношения каждой формы."
-        info={local.verbs}
-        countText={counts.verbs ? plural(counts.verbs, 'глагол', 'глагола', 'глаголов') : ''}
-        onPress={() => navigation.navigate('SetsVerbs')}
-      />
-      <SetTile
-        icon="✍️"
-        title="Грамматика"
-        subtitle="Грамматика Мёрфи и Advanced Grammar in Use: уроки с теорией, таблицами и примерами."
-        info={local.grammar}
-        countText={
-          counts.grammar
-            ? `${plural(counts.grammar, 'урок', 'урока', 'уроков')} · Мёрфи ${counts.grammarMurphy ?? 0} · Advanced ${counts.grammarAdvanced ?? 0}`
-            : ''
-        }
-        onPress={() => navigation.navigate('SetsGrammar')}
-      />
-      <SetTile
-        icon="🔗"
-        title="Фразовые глаголы"
-        subtitle="Базовые глаголы и связки с уровнем CEFR, примерами и озвучкой."
-        info={local.phrasal}
-        countText={counts.phrasal ? plural(counts.phrasal, 'связка', 'связки', 'связок') : ''}
-        onPress={() => navigation.navigate('SetsPhrasal')}
-      />
-      <SetTile
-        icon="🧩"
-        title="Словообразование"
-        subtitle="Префиксы, суффиксы, конверсия, сложные слова и семейства слов."
-        info={local.formation}
-        countText={counts.formation ? plural(counts.formation, 'карточка', 'карточки', 'карточек') : ''}
-        onPress={() => navigation.navigate('SetsFormation')}
-      />
+      <Text style={s.sectionHint}>
+        {lang.code === 'en'
+          ? 'Как во вкладке «Учить»: глаголы, грамматика, фразовые глаголы, словообразование.'
+          : 'Доступные разделы для языка «' + lang.name + '»: грамматика и книги.'}
+      </Text>
+      {lang.hasVerbs ? (
+        <SetTile
+          icon="🔀"
+          title="Глаголы (12 времён)"
+          subtitle="Склонение глаголов: 12 времён с примерами и проверкой произношения каждой формы."
+          info={local.verbs}
+          countText={counts.verbs ? plural(counts.verbs, 'глагол', 'глагола', 'глаголов') : ''}
+          onPress={() => navigation.navigate('SetsVerbs')}
+        />
+      ) : null}
+      {lang.hasGrammar ? (
+        <SetTile
+          icon="✍️"
+          title="Грамматика"
+          subtitle={
+            lang.code === 'en'
+              ? 'Грамматика Мёрфи и Advanced Grammar in Use: уроки с теорией, таблицами и примерами.'
+              : 'Уроки грамматики (' + lang.name + ') от A1 до C2: теория, таблицы и упражнения.'
+          }
+          info={local.grammar}
+          countText={
+            counts.grammar
+              ? lang.code === 'en'
+                ? plural(counts.grammar, 'урок', 'урока', 'уроков') + ' · Мёрфи ' + (counts.grammarMurphy ?? 0) + ' · Advanced ' + (counts.grammarAdvanced ?? 0)
+                : plural(counts.grammar, 'урок', 'урока', 'уроков') + ' · A1–C2'
+              : ''
+          }
+          onPress={() => navigation.navigate('SetsGrammar')}
+        />
+      ) : null}
+      {lang.hasPhrasal ? (
+        <SetTile
+          icon="🔗"
+          title="Фразовые глаголы"
+          subtitle="Базовые глаголы и связки с уровнем CEFR, примерами и озвучкой."
+          info={local.phrasal}
+          countText={counts.phrasal ? plural(counts.phrasal, 'связка', 'связки', 'связок') : ''}
+          onPress={() => navigation.navigate('SetsPhrasal')}
+        />
+      ) : null}
+      {lang.hasWordFormation ? (
+        <SetTile
+          icon="🧩"
+          title="Словообразование"
+          subtitle="Префиксы, суффиксы, конверсия, сложные слова и семейства слов."
+          info={local.formation}
+          countText={counts.formation ? plural(counts.formation, 'карточка', 'карточки', 'карточек') : ''}
+          onPress={() => navigation.navigate('SetsFormation')}
+        />
+      ) : null}
       <SetTile
         icon="📖"
         title="Книги"
@@ -304,6 +344,7 @@ function noteFor(item: PathItem): string | undefined {
 
 function SetDetail({ navigation, kind, setKey, title, level, group, crumbLabel }: DetailProps) {
   const s = useSkinStyles(makeStyles);
+  const { lang } = useStudyLanguage();
   useProgressVersion();
   useSortMarksVersion();
   const [items, setItems] = useState<PathItem[]>([]);
@@ -334,16 +375,16 @@ function SetDetail({ navigation, kind, setKey, title, level, group, crumbLabel }
       setLoading(false);
     };
     if (kind === 'cefr' && level) {
-      void loadCefrSet(level).then((r) => {
+      void loadCefrSet(level, false, lang.code).then((r) => {
         done(r.items, r.offline);
         if (alive) setLockHint(!r.unlocked ? r.hint || 'Уровень ещё закрыт на сервере.' : null);
       });
     } else if (kind === 'frequency') {
-      void loadFreqSet(setKey.replace(/^freq:/, '')).then((r) => done(r.items, r.offline));
+      void loadFreqSet(setKey.replace(/^freq:/, ''), lang.code).then((r) => done(r.items, r.offline));
     } else if (kind === 'verbs') {
       void loadVerbsSet().then((r) => done(r.items, r.offline));
     } else if (kind === 'grammar') {
-      void loadGrammarSet().then((r) => done(r.items, r.offline));
+      void loadGrammarSet(false, lang.code).then((r) => done(r.items, r.offline));
     } else if (kind === 'phrasal') {
       void loadPhrasalSet().then((r) => done(r.items, r.offline));
     } else {
@@ -355,7 +396,7 @@ function SetDetail({ navigation, kind, setKey, title, level, group, crumbLabel }
     return () => {
       alive = false;
     };
-  }, [kind, setKey, level, block]);
+  }, [kind, setKey, level, block, lang.code]);
 
   const counts = countSortMarks(setKey, items);
 
@@ -469,7 +510,7 @@ function SetDetail({ navigation, kind, setKey, title, level, group, crumbLabel }
           />
         </View>
       ) : null}
-      {kind === 'grammar' ? (
+      {kind === 'grammar' && lang.code === 'en' ? (
         <View style={s.filters}>
           <Chip label="Все" active={grammarSource === 'all'} onPress={() => setGrammarSource('all')} />
           <Chip
@@ -552,7 +593,7 @@ function SetDetail({ navigation, kind, setKey, title, level, group, crumbLabel }
                 id: item.sourceId ?? item.key,
                 title: item.label,
                 level: item.level,
-                module: item.grammarSource === 'advanced' ? 'Advanced' : 'Мёрфи',
+                module: lang.code === 'en' ? (item.grammarSource === 'advanced' ? 'Advanced' : 'Мёрфи') : (item.topic || lang.name),
                 summary: item.detail,
               }}
               {...common}
@@ -584,29 +625,32 @@ type Nav = NativeStackScreenProps<FrequencyStackParams, 'FrequencyHome'>['naviga
 /** Подэкран «Наборы › Уровни A1–C2»: плашки восьми уровней. */
 export function SetsLevelsScreen({ navigation }: NativeStackScreenProps<FrequencyStackParams, 'SetsLevels'>) {
   const s = useSkinStyles(makeStyles);
+  const { lang } = useStudyLanguage();
   const [hub, setHub] = useState<HubData | null>(null);
   useEffect(() => {
     let alive = true;
-    void loadSetsHub().then((h) => {
+    void loadSetsHub(lang.code).then((h) => {
       if (alive) setHub(h);
     });
     return () => {
       alive = false;
     };
-  }, []);
+  }, [lang.code]);
   return (
     <PathScaffold
-      title="Уровни A1–C2"
+      title={'Уровни A1–C2 · ' + lang.flag}
       crumbs={[{ label: 'Наборы', onPress: () => navigation.navigate('FrequencyHome') }, { label: 'Уровни A1–C2' }]}
       onBack={() => navigation.goBack()}
       offline={hub?.offline}
     >
       <Text style={s.sectionHint}>
-        Восемь уровней. Каждый следующий открывается на 80% предыдущего. Нажмите уровень, чтобы открыть его слова.
+        {lang.cefrLevels.length === 8
+          ? 'Восемь уровней. Нажмите уровень, чтобы открыть его слова.'
+          : 'Шесть уровней CEFR (' + lang.name + '). Нажмите уровень, чтобы открыть его слова.'}
       </Text>
       {!hub ? <Loading text="Загружаем уровни…" /> : null}
       <View style={s.grid}>
-        {LEVELS.map((level) => {
+        {lang.cefrLevels.map((level) => {
           const row = hub?.cefr.find((r) => r.id === level);
           return (
             <View key={level} style={s.gridItem}>
@@ -632,27 +676,30 @@ export function SetsLevelsScreen({ navigation }: NativeStackScreenProps<Frequenc
 /** Подэкран «Наборы › Частотные наборы»: плашки частотных наборов. */
 export function SetsFrequencyListScreen({ navigation }: NativeStackScreenProps<FrequencyStackParams, 'SetsFrequency'>) {
   const s = useSkinStyles(makeStyles);
+  const { lang } = useStudyLanguage();
   const [hub, setHub] = useState<HubData | null>(null);
   useEffect(() => {
     let alive = true;
-    void loadSetsHub().then((h) => {
+    void loadSetsHub(lang.code).then((h) => {
       if (alive) setHub(h);
     });
     return () => {
       alive = false;
     };
-  }, []);
+  }, [lang.code]);
   const freqRows: EnglishSet[] = hub?.sets?.length
     ? hub.sets
-    : FREQ_SETS.map((f) => ({ id: f.id, title: f.title, total: 0, known: 0, unlocked: true }));
+    : lang.code === 'en'
+      ? FREQ_SETS.map((f) => ({ id: f.id, title: f.title, total: 0, known: 0, unlocked: true }))
+      : [];
   return (
     <PathScaffold
-      title="Частотные наборы"
-      crumbs={[{ label: 'Наборы', onPress: () => navigation.navigate('FrequencyHome') }, { label: 'Частотные наборы' }]}
+      title={lang.setsTitle}
+      crumbs={[{ label: 'Наборы', onPress: () => navigation.navigate('FrequencyHome') }, { label: lang.setsTitle }]}
       onBack={() => navigation.goBack()}
       offline={hub?.offline}
     >
-      <Text style={s.sectionHint}>Частотные наборы идут своей цепочкой: 1000 → 3000 → 10 000 → 20 000 → IT Interview.</Text>
+      <Text style={s.sectionHint}>{lang.setsSubtitle}</Text>
       {!hub ? <Loading text="Загружаем наборы…" /> : null}
       {freqRows.map((set) => (
         <SetTile

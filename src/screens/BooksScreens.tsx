@@ -52,7 +52,8 @@ import {
 import type { BookHomework, ReadingProgress } from '../books/bookStore';
 import { CEFR_COLORS, CEFR_LEVELS } from '../books/cefrEstimator';
 import type { BookCefrEstimate, CefrLevel } from '../books/cefrEstimator';
-import { TTS_RATES, useBookTts } from '../books/bookTts';
+import { TTS_RATES, localeOf, useBookTts } from '../books/bookTts';
+import { useStudyLanguage } from '../curriculum/languageStore';
 import {
   formatClock,
   formatParagraphRanges,
@@ -210,12 +211,13 @@ export function BooksScreen({
 
   const shownBooks = levelFilter ? books.filter((b) => cefr[b.text_id]?.level === levelFilter) : books;
 
+  const { lang: studyLang } = useStudyLanguage();
   const upload = async (file: BookFile, name: string) => {
     setBusy(true);
     setError(null);
     setStatus('Загружаем ' + name + '…');
     try {
-      const doc = await uploadBook(file, { title: name.replace(/\.[^.]+$/, ''), lang: 'en' });
+      const doc = await uploadBook(file, { title: name.replace(/\.[^.]+$/, ''), lang: studyLang.code });
       setStatus('«' + doc.title + '» на полке — можно читать. Определяем уровень CEFR…');
       void ensureBookCefr(doc.id, true).then((est) => {
         if (est) {
@@ -460,7 +462,7 @@ export function BookReaderScreen({
     if (loading || !body) return;
     let alive = true;
     setCefrPending(true);
-    void rateBookText(id, body)
+    void rateBookText(id, body, false, lang)
       .then((est) => {
         if (alive) setCefrEst(est);
       })
@@ -913,6 +915,7 @@ export function BookReaderScreen({
           <AssignPanel
             bookId={id}
             bookTitle={bookTitle}
+            bookLang={lang}
             paragraphs={paragraphs.filter((p) => selected.includes(p.n))}
             bookLevel={cefrEst?.level ?? 'B1'}
             bookLevelKnown={!!cefrEst}
@@ -930,12 +933,14 @@ export function BookReaderScreen({
 function AssignPanel({
   bookId,
   bookTitle,
+  bookLang = 'en',
   paragraphs,
   bookLevel,
   bookLevelKnown,
 }: {
   bookId: number;
   bookTitle: string;
+  bookLang?: string;
   paragraphs: BookParagraph[];
   /** Автооценка CEFR книги (B1, если ещё не посчитана). */
   bookLevel: CefrLevel;
@@ -1021,7 +1026,7 @@ function AssignPanel({
     }
     setBusy(true);
     const r = await assignBookHomework({
-      hw: { bookId, title: bookTitle, paragraphs, limitSec: effectiveLimit, timeLimitSec: effectiveLimit, required },
+      hw: { bookId, title: bookTitle, lang: bookLang, paragraphs, limitSec: effectiveLimit, timeLimitSec: effectiveLimit, required },
       ranges,
       title: title.trim() || 'Чтение: ' + bookTitle + ' · ' + ranges,
       note,
@@ -1189,7 +1194,8 @@ export function BookHomeworkScreen({
   const [error, setError] = useState<string | null>(null);
   const [word, setWord] = useState<string | null>(null);
   const [progress, setProgress] = useState<ReadingProgress>({ good: 0, attempts: 0, bestScore: 0, history: [] });
-  const tts = useBookTts('en');
+  const hwLang = hw?.lang || 'en';
+  const tts = useBookTts(hwLang);
 
   // Таймер
   const [elapsed, setElapsed] = useState(0);
@@ -1426,6 +1432,8 @@ export function BookHomeworkScreen({
                 wordId={0}
                 sentences={currentSentence ? [{ en: currentSentence.text }] : []}
                 initialMode="reading"
+                language={localeOf(hwLang)}
+                studyLang={hwLang}
                 reportQuality={false}
                 onResult={onSentenceResult}
               />
@@ -1449,7 +1457,7 @@ export function BookHomeworkScreen({
           ) : null}
         </>
       ) : null}
-      <BookWordSheet word={word} lang="en" onClose={() => setWord(null)} />
+      <BookWordSheet word={word} lang={hwLang} onClose={() => setWord(null)} />
     </PathScaffold>
   );
 }

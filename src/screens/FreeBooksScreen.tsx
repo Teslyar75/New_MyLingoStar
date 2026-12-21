@@ -21,6 +21,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { catalogCefr, catalogPopular, catalogSearch, importCatalogBook } from '../api/client';
 import type { CatalogBook, CatalogPage } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { useStudyLanguage } from '../curriculum/languageStore';
 import { ensureBookCefr } from '../books/bookStore';
 import { CEFR_COLORS } from '../books/cefrEstimator';
 import type { CefrLevel } from '../books/cefrEstimator';
@@ -140,8 +141,9 @@ export function FreeBooksScreen({
   const isTeacher = !!(pilot?.is_teacher || pilot?.is_developer);
   const nav = navigation as unknown as { navigate: (screen: string, p?: object) => void; goBack: () => void };
 
+  const { lang: studyLang } = useStudyLanguage();
   const [mode, setMode] = useState<Mode>('popular');
-  const [lang, setLang] = useState('en');
+  const [lang, setLang] = useState<string>(studyLang.gutenbergLang);
   const [query, setQuery] = useState('');
   const [submitted, setSubmitted] = useState('');
   const [levelFilter, setLevelFilter] = useState<CatalogLevel | ''>('');
@@ -199,11 +201,20 @@ export function FreeBooksScreen({
   );
 
   const booted = useRef(false);
+  const lastStudyLang = useRef(studyLang.gutenbergLang);
   useEffect(() => {
-    if (booted.current) return;
-    booted.current = true;
-    void load('popular', 1, false);
-  }, [load]);
+    if (!booted.current) {
+      booted.current = true;
+      lastStudyLang.current = studyLang.gutenbergLang;
+      void load('popular', 1, false, { lang: studyLang.gutenbergLang });
+      return;
+    }
+    if (lastStudyLang.current !== studyLang.gutenbergLang) {
+      lastStudyLang.current = studyLang.gutenbergLang;
+      setLang(studyLang.gutenbergLang);
+      void load('popular', 1, false, { lang: studyLang.gutenbergLang });
+    }
+  }, [load, studyLang.gutenbergLang]);
 
   /** Пересчитать режим живого Gutenberg по текущим фильтрам. */
   const refreshLive = (q: string, lv: CatalogLevel | '', nextLang = lang) => {

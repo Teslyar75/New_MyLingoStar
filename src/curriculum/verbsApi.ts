@@ -383,7 +383,7 @@ export function verbsForLevel(all: VerbSummary[], level: LevelId): VerbSummary[]
     if (ca !== cb) return ca - cb;
     return byFrequency(a, b);
   });
-  const idx = LEVELS.indexOf(level);
+  const idx = Math.max(0, (LEVELS as readonly string[]).indexOf(level));
   const start = Math.floor((sorted.length * idx) / LEVELS.length);
   const end = Math.floor((sorted.length * (idx + 1)) / LEVELS.length);
   return sorted.slice(start, end);

@@ -12,6 +12,7 @@ export function PathScaffold({
   title,
   crumbs,
   onBack,
+  headerRight,
   headerExtra,
   offline,
   onReconnect,
@@ -22,6 +23,7 @@ export function PathScaffold({
   title: string;
   crumbs: Crumb[];
   onBack?: () => void;
+  headerRight?: ReactNode;
   headerExtra?: ReactNode;
   offline?: boolean;
   onReconnect?: () => void;
@@ -39,9 +41,10 @@ export function PathScaffold({
               <Text style={s.backText}>‹</Text>
             </Pressable>
           ) : null}
-          <Text style={s.title} numberOfLines={1}>
+          <Text style={[s.title, { flex: 1 }]} numberOfLines={1}>
             {title}
           </Text>
+          {headerRight}
         </View>
         <View style={s.crumbs}>
           {crumbs.map((c, i) => (

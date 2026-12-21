@@ -64,7 +64,7 @@ export function getBookMark(keys: string[]): BookMark {
 }
 
 /** Поставить отметку слову книги. Слово из текста НЕ удаляется — меняется только подсветка. */
-export function setBookMark(keys: string[], mark: BookMark, wordId?: number | null) {
+export function setBookMark(keys: string[], mark: BookMark, wordId?: number | null, lang = 'en') {
   const next = { ...marks };
   for (const k of keys) {
     if (mark) next[k] = mark;
@@ -72,7 +72,7 @@ export function setBookMark(keys: string[], mark: BookMark, wordId?: number | nu
   }
   marks = next;
   void kvSet(marksKey(), JSON.stringify(marks));
-  if (wordId) void contentMark(null, { id: wordId }, mark).catch(() => undefined);
+  if (wordId) void contentMark(lang === 'en' ? null : lang, { id: wordId }, mark).catch(() => undefined);
   emit();
 }
 
@@ -128,6 +128,7 @@ export const READ_PASS_SCORE = 80;
 export type BookHomework = {
   bookId: number;
   title: string;
+  lang?: string;
   paragraphs: BookParagraph[];
   /** Лимит времени на прочтение, секунд (0 = без лимита). Хранится в meta.limit_sec. */
   limitSec: number;
@@ -153,6 +154,7 @@ export function encodeBookHomeworkItem(hw: BookHomework, ranges: string): Practi
     paras: hw.paragraphs.map((p) => p.n).join(','),
     limit_sec: hw.timeLimitSec ?? hw.limitSec,
     required: hw.required,
+    ...(hw.lang && hw.lang !== 'en' ? { book_lang: hw.lang } : {}),
   };
   // Тексты абзацев — кусками; сервер хранит только первые 12 ключей meta, поэтому
   // служебные ключи идут первыми, а под куски остаётся до 6 ключей (≈9000 символов JSON).
@@ -210,6 +212,7 @@ export function decodeBookHomeworkItem(it: PracticeItem): BookHomework | null {
   return {
     bookId: Number(meta.book_id ?? 0),
     title: String(meta.book_title ?? it.label ?? 'Книга'),
+    lang: meta.book_lang ? String(meta.book_lang) : 'en',
     paragraphs,
     limitSec,
     timeLimitSec: limitSec,
@@ -326,6 +329,7 @@ export function ensureBookCefr(bookId: number, force = false): Promise<BookCefrE
     }
     try {
       const doc = await bookContent(bookId);
+      if (doc.lang && doc.lang.toLowerCase() !== 'en') return null;
       const paragraphs = splitParagraphs(doc.body || '').map((p) => p.text);
       if (!paragraphs.length) return null;
       const est = await estimateBookCefr(paragraphs);
@@ -344,7 +348,8 @@ export function ensureBookCefr(bookId: number, force = false): Promise<BookCefrE
 }
 
 /** Посчитать и сохранить оценку по уже загруженному тексту (например, при открытии книги). */
-export async function rateBookText(bookId: number, body: string, force = false): Promise<BookCefrEstimate | null> {
+export async function rateBookText(bookId: number, body: string, force = false, lang = 'en'): Promise<BookCefrEstimate | null> {
+  if (lang && lang.toLowerCase() !== 'en') return null;
   if (!force) {
     const saved = await loadBookCefr(bookId);
     if (saved) return saved;

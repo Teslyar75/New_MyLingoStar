@@ -9,6 +9,7 @@ import { AuthProvider, useAuth } from './src/auth/AuthContext';
 import { AppStateProvider, useAppState } from './src/context/AppStateContext';
 import { LessonBasketProvider } from './src/context/LessonBasketContext';
 import { LanguageProvider } from './src/i18n/LanguageContext';
+import { StudyLanguageProvider } from './src/curriculum/languageStore';
 import type { BasketStackParams, FrequencyStackParams, PathStackParams, RootTabs } from './src/navigation/types';
 import { BasketHomeScreen, TaskDetailScreen } from './src/screens/BasketScreens';
 import { BookHomeworkScreen, BookReaderScreen, BooksScreen } from './src/screens/BooksScreens';
@@ -193,11 +194,13 @@ export default function App() {
       <SkinProvider>
         <AuthProvider>
           <LanguageProvider>
+            <StudyLanguageProvider>
             <AppStateProvider>
               <LessonBasketProvider>
                 <Root />
               </LessonBasketProvider>
             </AppStateProvider>
+            </StudyLanguageProvider>
           </LanguageProvider>
         </AuthProvider>
         <AppStatusBar />

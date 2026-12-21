@@ -6,9 +6,10 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { lookupWord } from '../api/client';
+import { contentLookup } from '../api/client';
 import type { WordDetail } from '../api/client';
 import { getBookMark, setBookMark, useBookMarksVersion } from '../books/bookStore';
+import { useStudyLanguage } from '../curriculum/languageStore';
 import { speakWord } from '../books/bookTts';
 import { lemmaCandidates, normalizeWord } from '../books/bookText';
 import { SwipeWordRow } from './SwipeWordRow';
@@ -19,14 +20,16 @@ type Found = { detail: WordDetail; lemma: string; viaLemma: boolean };
 
 const same = (a: string, b: string) => a.trim().toLowerCase().replace(/’/g, "'") === b.trim().toLowerCase();
 
-export async function lookupBookWord(raw: string): Promise<Found | null> {
-  const cands = lemmaCandidates(raw);
+export async function lookupBookWord(raw: string, lang = 'en'): Promise<Found | null> {
+  const cleanLang = (lang || 'en').toLowerCase();
+  const cands = cleanLang === 'en' ? lemmaCandidates(raw) : [normalizeWord(raw), raw.trim()].filter(Boolean);
   for (let i = 0; i < cands.length; i += 1) {
     const c = cands[i];
     try {
-      const d = await lookupWord(c);
-      // Сервер при отсутствии точного совпадения может вернуть слово по началу — такое не принимаем.
-      if (d && (same(d.word, c) || same(d.slug ?? '', c))) return { detail: d, lemma: c, viaLemma: i > 0 };
+      const d = await contentLookup(cleanLang === 'en' ? null : cleanLang, c);
+      if (d && (same(d.word, c) || same(d.slug ?? '', c) || cleanLang !== 'en')) {
+        return { detail: d, lemma: d.word || c, viaLemma: i > 0 };
+      }
     } catch {
       /* 404 — пробуем следующую форму */
     }
@@ -36,7 +39,7 @@ export async function lookupBookWord(raw: string): Promise<Found | null> {
 
 export function BookWordSheet({
   word,
-  lang = 'en',
+  lang,
   onClose,
 }: {
   word: string | null;
@@ -44,6 +47,8 @@ export function BookWordSheet({
   onClose: () => void;
 }) {
   const s = useSkinStyles(makeStyles);
+  const { code: studyCode } = useStudyLanguage();
+  const activeLang = (lang || studyCode || 'en').toLowerCase();
   useBookMarksVersion();
   const [loading, setLoading] = useState(false);
   const [found, setFound] = useState<Found | null>(null);
@@ -57,7 +62,7 @@ export function BookWordSheet({
     setFound(null);
     setSorted(null);
     setSwipeKey((k) => k + 1);
-    void lookupBookWord(word).then((r) => {
+    void lookupBookWord(word, activeLang).then((r) => {
       if (!alive) return;
       setFound(r);
       setLoading(false);
@@ -65,16 +70,17 @@ export function BookWordSheet({
     return () => {
       alive = false;
     };
-  }, [word]);
+  }, [word, activeLang]);
 
   if (!word) return null;
   const norm = normalizeWord(word);
   const lemma = found?.lemma ?? norm;
-  const keys = [norm, lemma];
+  const rawKeys = [norm, lemma];
+  const keys = activeLang === 'en' ? rawKeys : rawKeys.map((k) => activeLang + ':' + k);
   const mark = getBookMark(keys);
 
   const sort = (m: '' | 'known' | 'unknown') => {
-    setBookMark(keys, m, found?.detail.id ?? null);
+    setBookMark(keys, m, found?.detail.id ?? null, activeLang);
     setSorted(m === 'known' ? 'Отмечено: Знаю' : m === 'unknown' ? 'Отмечено: Не знаю' : 'Отметка снята');
     setSwipeKey((k) => k + 1);
   };
@@ -91,7 +97,7 @@ export function BookWordSheet({
               <Text style={s.muted}>начальная форма: {found.detail.word}</Text>
             ) : null}
           </View>
-          <Pressable onPress={() => speakWord(word, lang)} style={s.speak} hitSlop={8}>
+          <Pressable onPress={() => speakWord(word, activeLang)} style={s.speak} hitSlop={8}>
             <Text style={s.speakText}>🔊</Text>
           </Pressable>
           <Pressable onPress={onClose} style={s.speak} hitSlop={8}>

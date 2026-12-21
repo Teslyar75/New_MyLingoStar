@@ -8,13 +8,14 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Speech from 'expo-speech';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
-import { grammarLesson } from '../api/client';
+import { contentGrammarLesson } from '../api/client';
 import { VerbCardPath } from '../components/VerbCardPath';
 import { PronunciationCheck } from '../components/PronunciationCheck';
 import { LearningPath } from '../components/LearningPath';
 import type { PathNode } from '../components/LearningPath';
 import { PathScaffold } from '../components/PathScaffold';
 import { loadWordDetail } from '../curriculum/contentApi';
+import { useStudyLanguage } from '../curriculum/languageStore';
 import {
   PASS_SCORE,
   exampleStatus,
@@ -47,6 +48,7 @@ export function WordCardPathScreen({ navigation, route }: Props) {
   const ctx = getItem(itemKey);
   const [item, setItem] = useState<PathItem | null>(ctx?.item ?? null);
   const [loading, setLoading] = useState(true);
+  const { lang } = useStudyLanguage();
   const [open, setOpen] = useState<number | null>(null);
   const [grammarInfo, setGrammarInfo] = useState<string[]>([]);
 
@@ -60,10 +62,10 @@ export function WordCardPathScreen({ navigation, route }: Props) {
       }
       let next = base;
       if (base.kind === 'word') {
-        next = await loadWordDetail(base);
+        next = await loadWordDetail(base, lang.code);
       } else if (base.kind === 'grammar' && base.sourceId) {
         try {
-          const g = await grammarLesson(base.sourceId, base.grammarSource);
+          const g = await contentGrammarLesson(lang.code === 'en' ? null : lang.code, base.sourceId, base.grammarSource);
           const ex: Example[] = (g.examples ?? []).map((e) => ({ en: e.en, ru: e.ru }));
           next = { ...base, examples: ex.length ? ex : base.examples, translation: g.summary || base.translation };
           setGrammarInfo((g.theory ?? []).map((t) => [t.h, t.p, t.formula].filter(Boolean).join(' — ')).filter(Boolean));
@@ -131,6 +133,8 @@ export function WordCardPathScreen({ navigation, route }: Props) {
                   translation={ex.ru ?? item.translation}
                   sentences={[{ en: ex.en, ru: ex.ru }]}
                   initialMode="reading"
+                  language={lang.ttsLocale}
+                  studyLang={lang.code}
                   reportQuality={!!item.wordId && item.kind === 'word'}
                   taskId={taskId ?? null}
                   onResult={(score) => {
@@ -152,7 +156,7 @@ export function WordCardPathScreen({ navigation, route }: Props) {
 
   const speak = (text: string) => {
     try {
-      Speech.speak(text, { language: 'en-US', rate: 0.9 });
+      Speech.speak(text, { language: lang.ttsLocale, rate: 0.9 });
     } catch {
       /* no speech */
     }
@@ -276,6 +280,8 @@ export function WordCardPathScreen({ navigation, route }: Props) {
                 translation={item.translation}
                 sentences={[]}
                 initialMode="word"
+                language={lang.ttsLocale}
+                studyLang={lang.code}
                 reportQuality={false}
                 onResult={(score) => recordWordScore(itemKey, score)}
               />

@@ -21,6 +21,7 @@ import {
 } from '../api/client';
 import type { WordMark } from '../api/client';
 import { kvGet, kvSet } from '../storage/kv';
+import { getStudyLangCode } from './languageStore';
 import { setExampleManual, setItemKnown, setItemSortUnknown } from './progress';
 import { markVerb } from './verbsApi';
 import type { PathItem } from './types';
@@ -90,8 +91,13 @@ export function useSortMarksVersion(): number {
   );
 }
 
+function scopedSetId(setId: string): string {
+  const lang = getStudyLangCode();
+  return lang === 'en' ? setId : lang + ':' + setId;
+}
+
 function stateOf(setId: string): SetState {
-  return states[setId] ?? { marks: {}, returned: [] };
+  return states[scopedSetId(setId)] ?? { marks: {}, returned: [] };
 }
 
 /** Отметка по умолчанию из данных сервера (если локальной отметки ещё нет). */
@@ -151,7 +157,8 @@ function syncServer(item: PathItem, mark: SortMark) {
     return;
   }
   if (item.kind === 'word') {
-    if (item.wordId) void contentMark(null, { id: item.wordId, slug: item.slug }, mark).catch(fail);
+    const lang = getStudyLangCode();
+    if (item.wordId || item.slug) void contentMark(lang === 'en' ? null : lang, { id: item.wordId ?? 0, slug: item.slug }, mark).catch(fail);
     return;
   }
   if (item.kind === 'phrasal' && item.sourceId) {
@@ -169,7 +176,7 @@ export function applySortMark(setId: string, item: PathItem, mark: SortMark, vie
   const marks = { ...prev.marks, [item.key]: mark };
   let returned = prev.returned.filter((k) => k !== item.key);
   if (mark === '' && view !== 'main') returned = [...returned, item.key];
-  states = { ...states, [setId]: { marks, returned } };
+  states = { ...states, [scopedSetId(setId)]: { marks, returned } };
   persist();
 
   // Общий прогресс приложения (цвета дорожки во вкладке «Путь»).

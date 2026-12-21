@@ -9,6 +9,8 @@
  */
 import type { GrammarLessonRow } from '../api/client';
 import { loadLevelSource, type CefrWord, type LevelSource } from './contentApi';
+import { getStudyLangCode } from './languageStore';
+import type { StudyLangCode } from './languageStore';
 import { demoVerbs, loadAllVerbs, loadVerbMarks, verbToItem, verbsForLevel } from './verbsApi';
 import { OPEN_TOPICS, POS_TOPICS, TOPIC_GRAMMAR_HINTS, posTopicTitle } from './openCurriculum';
 import type { Lesson, LessonBlock, LevelCurriculum, LevelId, PathItem } from './types';
@@ -19,9 +21,14 @@ const MIN_TOPIC_SIZE = 8;
 /** Сколько глаголов кладём в урок (если глаголов уровня хватает). */
 const VERBS_PER_LESSON = 6;
 
-function wordItem(w: CefrWord, level: LevelId): PathItem {
+function wordItem(w: CefrWord, level: LevelId, lang: StudyLangCode = 'en'): PathItem {
+  const prefix = lang === 'en' ? '' : lang + ':';
+  const examples = (w.sentences ?? [])
+    .map((s) => ({ en: s.text || s.en || '', ru: s.ru || s.translation || '' }))
+    .filter((s) => s.en);
+  if (!examples.length && w.example) examples.push({ en: w.example, ru: w.example_ru ?? '' });
   return {
-    key: `w:${w.id || w.slug || w.word}`,
+    key: prefix + 'w:' + (w.id || w.slug || w.word),
     kind: 'word',
     wordId: w.id || undefined,
     slug: w.slug,
@@ -32,7 +39,7 @@ function wordItem(w: CefrWord, level: LevelId): PathItem {
     topic: w.topic,
     level,
     serverKnown: !!w.known,
-    examples: [],
+    examples,
   };
 }
 
@@ -88,7 +95,7 @@ export function splitIntoLessons(level: LevelId, words: PathItem[]): Draft[] {
 
   // Слова без темы (C1–C2): уроки по ~30 слов с названиями открытой программы.
   if (rest.length) {
-    const names = OPEN_TOPICS[level];
+    const names = OPEN_TOPICS[level] ?? OPEN_TOPICS[(level + '.1') as LevelId] ?? OPEN_TOPICS.B1 ?? ['Тематический урок'];
     const count = Math.max(1, Math.ceil(rest.length / TARGET_LESSON_SIZE));
     const size = Math.ceil(rest.length / count);
     chunk(rest, size).forEach((p, i) => {
@@ -100,11 +107,17 @@ export function splitIntoLessons(level: LevelId, words: PathItem[]): Draft[] {
   return drafts;
 }
 
-function grammarItem(g: GrammarLessonRow): PathItem {
+function grammarItem(g: GrammarLessonRow, lang: StudyLangCode = 'en'): PathItem {
   const src = g.source === 'advanced' ? 'advanced' : 'murphy';
-  const num = typeof g.n === 'number' ? `U${g.n}` : String(g.n).toUpperCase();
+  const num =
+    typeof g.n === 'number'
+      ? lang === 'en'
+        ? 'U' + g.n
+        : ((g.level || '') + ' #' + g.n).trim()
+      : String(g.n).toUpperCase();
+  const prefix = lang === 'en' ? '' : lang + ':';
   return {
-    key: `g:${src}:${g.id}`,
+    key: prefix + 'g:' + src + ':' + g.id,
     kind: 'grammar',
     sourceId: g.id,
     grammarSource: src,
@@ -128,7 +141,7 @@ function grammarPool(level: LevelId, rows: GrammarLessonRow[]): GrammarLessonRow
   return pool;
 }
 
-function pickGrammar(draft: Draft, pool: GrammarLessonRow[], cursor: number, n: number): { items: PathItem[]; cursor: number } {
+function pickGrammar(draft: Draft, pool: GrammarLessonRow[], cursor: number, n: number, lang: StudyLangCode = 'en'): { items: PathItem[]; cursor: number } {
   if (!pool.length) return { items: [], cursor };
   const hint = TOPIC_GRAMMAR_HINTS.find((h) => h.topic.test(draft.title));
   const picked: GrammarLessonRow[] = [];
@@ -141,7 +154,7 @@ function pickGrammar(draft: Draft, pool: GrammarLessonRow[], cursor: number, n: 
     if (!picked.includes(g)) picked.push(g);
     c += 1;
   }
-  return { items: picked.map(grammarItem), cursor: c };
+  return { items: picked.map((g) => grammarItem(g, lang)), cursor: c };
 }
 
 /**
@@ -190,11 +203,11 @@ export function buildLevel(src: LevelSource): LevelCurriculum {
     formationAll = src.demo.formation;
     verbsAll = src.verbs ?? [];
   } else {
-    drafts = splitIntoLessons(level, src.words.map((w) => wordItem(w, level)));
+    drafts = splitIntoLessons(level, src.words.map((w) => wordItem(w, level, src.lang)));
     const pool = grammarPool(level, src.grammar);
     let cursor = 0;
     grammar = drafts.map((d) => {
-      const r = pickGrammar(d, pool, cursor, 2);
+      const r = pickGrammar(d, pool, cursor, 2, src.lang);
       cursor = r.cursor;
       return r.items;
     });
@@ -235,7 +248,7 @@ export function buildLevel(src: LevelSource): LevelCurriculum {
 
   const n = drafts.length;
   const lessons: Lesson[] = drafts.map((d, i) => {
-    const id = `${level}-L${i + 1}`;
+    const id = src.lang === 'en' ? level + '-L' + (i + 1) : src.lang + ':' + level + '-L' + (i + 1);
     const freq = d.words
       .filter((w) => !!w.freqTag || !!w.rank)
       .slice()
@@ -255,15 +268,20 @@ export function buildLevel(src: LevelSource): LevelCurriculum {
   return { level, title: LEVEL_TITLES[level], lessons, unlocked: src.unlocked, hint: src.hint };
 }
 
-const built = new Map<LevelId, Promise<{ curriculum: LevelCurriculum; offline: boolean }>>();
+const built = new Map<string, Promise<{ curriculum: LevelCurriculum; offline: boolean }>>();
 
-export function getLevelCurriculum(level: LevelId, force = false): Promise<{ curriculum: LevelCurriculum; offline: boolean }> {
-  if (force) built.delete(level);
-  let p = built.get(level);
+export function getLevelCurriculum(
+  level: LevelId,
+  force = false,
+  lang: StudyLangCode = getStudyLangCode(),
+): Promise<{ curriculum: LevelCurriculum; offline: boolean }> {
+  const cacheKey = lang + ':' + level;
+  if (force) built.delete(cacheKey);
+  let p = built.get(cacheKey);
   if (!p) {
-    p = loadLevelSource(level, force)
-      .then(async (src) => {
-        let verbs: PathItem[] = [];
+    p = loadLevelSource(level, force, lang).then(async (src) => {
+      let verbs: PathItem[] = [];
+      if (lang === 'en') {
         const marks = await loadVerbMarks(force).catch(() => ({}) as Record<string, 'known' | 'unknown'>);
         if (src.offline && src.demo) {
           verbs = demoVerbs(level).map((v) => verbToItem(v, level, marks));
@@ -275,9 +293,10 @@ export function getLevelCurriculum(level: LevelId, force = false): Promise<{ cur
             verbs = [];
           }
         }
-        return { curriculum: buildLevel({ ...src, verbs }), offline: src.offline };
-      });
-    built.set(level, p);
+      }
+      return { curriculum: buildLevel({ ...src, verbs }), offline: src.offline };
+    });
+    built.set(cacheKey, p);
   }
   return p;
 }

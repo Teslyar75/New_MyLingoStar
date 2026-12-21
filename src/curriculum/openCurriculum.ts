@@ -10,7 +10,7 @@
 import type { Example, LevelId, PathItem } from './types';
 
 /** Темы уроков для уровней без тем в данных CEFR (C1, C2) и запасные названия. */
-export const OPEN_TOPICS: Record<LevelId, string[]> = {
+export const OPEN_TOPICS: Partial<Record<LevelId, string[]>> = {
   A1: ['О себе', 'Семья', 'Дом и вещи', 'Еда и напитки', 'Город и магазины', 'Учёба', 'Работа', 'Путешествия', 'Одежда', 'Хобби и досуг'],
   A2: ['Повседневная жизнь', 'Покупки', 'Здоровье', 'Путешествия и транспорт', 'Еда вне дома', 'Работа и учёба', 'Друзья и общение', 'Погода и природа'],
   'B1.1': ['Опыт и путешествия', 'Работа и карьера', 'Технологии', 'Здоровье и спорт', 'СМИ и новости', 'Образование'],
@@ -83,7 +83,7 @@ export const TOPIC_GRAMMAR_HINTS: Array<{ topic: RegExp; modules: string[] }> = 
 
 type DemoWord = [word: string, ru: string, ipa: string, topic: string, ex1: string, ex1ru: string, ex2: string, ex2ru: string];
 
-const DEMO: Record<LevelId, DemoWord[]> = {
+const DEMO: Partial<Record<LevelId, DemoWord[]>> = {
   A1: [
     ['family', 'семья', '/ˈfæməli/', 'Семья', 'My family lives in Odesa.', 'Моя семья живёт в Одессе.', 'She has a big family.', 'У неё большая семья.'],
     ['mother', 'мама', '/ˈmʌðə/', 'Семья', 'My mother is a teacher.', 'Моя мама — учитель.', 'Her mother likes tea.', 'Её мама любит чай.'],
@@ -210,7 +210,7 @@ function lvlOrder(level: string): number {
 }
 
 export function demoLevel(level: LevelId): DemoLevel {
-  const words: PathItem[] = DEMO[level].map((d, i) => ({
+  const words: PathItem[] = (DEMO[level] ?? DEMO[(level + '.1') as LevelId] ?? []).map((d, i) => ({
     key: `w:demo:${level}:${d[0]}`,
     kind: 'word',
     slug: d[0],

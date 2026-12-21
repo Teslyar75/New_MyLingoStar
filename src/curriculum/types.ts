@@ -1,13 +1,15 @@
 /** Общие типы карты уроков и дорожки MyLingoStar. */
 
 export const LEVELS = ['A1', 'A2', 'B1.1', 'B1.2', 'B2.1', 'B2.2', 'C1', 'C2'] as const;
-export type LevelId = (typeof LEVELS)[number];
+export type LevelId = (typeof LEVELS)[number] | 'B1' | 'B2';
 
 export const LEVEL_TITLES: Record<LevelId, string> = {
   A1: 'A1 · Выживание',
   A2: 'A2 · Быт',
+  B1: 'B1 · Порог',
   'B1.1': 'B1.1 · Порог',
   'B1.2': 'B1.2 · Порог+',
+  B2: 'B2 · Свободно',
   'B2.1': 'B2.1 · Свободно',
   'B2.2': 'B2.2 · Свободно+',
   C1: 'C1 · Продвинутый',

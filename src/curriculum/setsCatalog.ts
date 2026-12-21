@@ -5,8 +5,8 @@
  * совпадают с ключами карты уроков, поэтому прогресс общий для всего приложения.
  */
 import {
-  englishCefrLevels,
-  englishSets,
+  contentCefrLevels,
+  contentSets,
   getPhrasalVerbs,
   getWordFormation,
   type CefrLevelRow,
@@ -15,6 +15,8 @@ import {
   type WordFormationCategory,
 } from '../api/client';
 import { loadFrequencySet, loadGrammarIndex, loadLevelSource, type CefrWord } from './contentApi';
+import { getStudyLangCode, languageByCode } from './languageStore';
+import type { StudyLangCode } from './languageStore';
 import { demoLevel } from './openCurriculum';
 import { demoVerbs, loadAllVerbs, loadVerbMarks, verbToItem } from './verbsApi';
 import { FREQ_SETS, LEVELS } from './types';
@@ -38,9 +40,14 @@ export type HubData = {
   offline: boolean;
 };
 
-function cefrWordItem(w: CefrWord, level: LevelId): PathItem {
+function cefrWordItem(w: CefrWord, level: LevelId, lang: StudyLangCode = getStudyLangCode()): PathItem {
+  const prefix = lang === 'en' ? '' : lang + ':';
+  const examples = (w.sentences ?? [])
+    .map((s) => ({ en: s.text || s.en || '', ru: s.ru || s.translation || '' }))
+    .filter((s) => s.en);
+  if (!examples.length && w.example) examples.push({ en: w.example, ru: w.example_ru ?? '' });
   return {
-    key: `w:${w.id || w.slug || w.word}`,
+    key: prefix + 'w:' + (w.id || w.slug || w.word),
     kind: 'word',
     wordId: w.id || undefined,
     slug: w.slug,
@@ -52,58 +59,69 @@ function cefrWordItem(w: CefrWord, level: LevelId): PathItem {
     level,
     rank: w.rank,
     serverKnown: !!w.known,
-    examples: [],
+    examples,
   };
 }
 
-const cefrCache = new Map<LevelId, Promise<CefrSetData>>();
+const cefrCache = new Map<string, Promise<CefrSetData>>();
 
 /** Все слова уровня CEFR (целиком, как набор). */
-export function loadCefrSet(level: LevelId, force = false): Promise<CefrSetData> {
-  if (force) cefrCache.delete(level);
-  let p = cefrCache.get(level);
+export function loadCefrSet(
+  level: LevelId,
+  force = false,
+  lang: StudyLangCode = getStudyLangCode(),
+): Promise<CefrSetData> {
+  const cacheKey = lang + ':' + level;
+  if (force) cefrCache.delete(cacheKey);
+  let p = cefrCache.get(cacheKey);
   if (!p) {
-    p = loadLevelSource(level, force).then((src): CefrSetData => {
+    p = loadLevelSource(level, force, lang).then((src): CefrSetData => {
       if (src.offline && src.demo) {
         return { level, items: src.demo.words, offline: true, unlocked: true };
       }
       return {
         level,
-        items: src.words.map((w) => cefrWordItem(w, level)),
-        offline: false,
+        items: src.words.map((w) => cefrWordItem(w, level, lang)),
+        offline: src.offline,
         unlocked: src.unlocked,
         hint: src.hint,
       };
     });
-    cefrCache.set(level, p);
+    cefrCache.set(cacheKey, p);
   }
   return p;
 }
 
-/** Сводка для плашек: уровни CEFR и частотные наборы с замками и процентами сервера. */
-export async function loadSetsHub(): Promise<HubData> {
+/** Сводка для плашек: уровни CEFR и частотные/экзаменационные наборы активного языка. */
+export async function loadSetsHub(lang: StudyLangCode = getStudyLangCode()): Promise<HubData> {
+  const info = languageByCode(lang);
   const [cefr, sets] = await Promise.all([
-    englishCefrLevels().then((d) => d.levels ?? []).catch(() => null),
-    englishSets().catch(() => null),
+    contentCefrLevels(lang).then((d) => d.levels ?? []).catch(() => null),
+    contentSets(lang).catch(() => null),
   ]);
   const cefrRows: CefrLevelRow[] =
     cefr && cefr.length
       ? cefr
-      : LEVELS.map((id) => ({
+      : info.cefrLevels.map((id) => ({
           id,
-          total: demoLevel(id).words.length,
+          total: lang === 'en' ? demoLevel(id).words.length : 0,
           known: 0,
           unlocked: true,
         }));
   const setRows: EnglishSet[] =
     sets && sets.length
       ? sets
-      : FREQ_SETS.map((f) => ({ id: f.id, title: f.title, total: 0, known: 0, unlocked: true }));
+      : lang === 'en'
+        ? FREQ_SETS.map((f) => ({ id: f.id, title: f.title, total: 0, known: 0, unlocked: true }))
+        : [];
   return { cefr: cefrRows, sets: setRows, offline: !cefr && !sets };
 }
 
-export function loadFreqSet(setId: string): Promise<ListData & { total: number }> {
-  return loadFrequencySet(setId as FreqSetId);
+export function loadFreqSet(
+  setId: string,
+  lang: StudyLangCode = getStudyLangCode(),
+): Promise<ListData & { total: number }> {
+  return loadFrequencySet(setId as FreqSetId, 20000, lang);
 }
 
 let verbsCache: Promise<ListData> | null = null;
@@ -128,15 +146,21 @@ export function loadVerbsSet(force = false): Promise<ListData> {
   return verbsCache;
 }
 
-function grammarItem(g: GrammarLessonRow): PathItem {
+function grammarItem(g: GrammarLessonRow, lang: StudyLangCode = getStudyLangCode()): PathItem {
   const src = g.source === 'advanced' ? 'advanced' : 'murphy';
-  const num = typeof g.n === 'number' ? `U${g.n}` : String(g.n).toUpperCase();
+  const num =
+    typeof g.n === 'number'
+      ? lang === 'en'
+        ? 'U' + g.n
+        : ((g.level || '') + ' #' + g.n).trim()
+      : String(g.n).toUpperCase();
+  const prefix = lang === 'en' ? '' : lang + ':';
   return {
-    key: `g:${src}:${g.id}`,
+    key: prefix + 'g:' + src + ':' + g.id,
     kind: 'grammar',
     sourceId: g.id,
     grammarSource: src,
-    label: `${num} · ${g.title}`,
+    label: num + ' · ' + g.title,
     detail: g.summary || g.en,
     level: g.level,
     topic: g.module,
@@ -145,21 +169,24 @@ function grammarItem(g: GrammarLessonRow): PathItem {
   };
 }
 
-let grammarCache: Promise<ListData> | null = null;
+const grammarCacheByLang = new Map<StudyLangCode, Promise<ListData>>();
 
-/** Все уроки грамматики: Мёрфи + Advanced. */
-export function loadGrammarSet(force = false): Promise<ListData> {
-  if (force) grammarCache = null;
-  if (!grammarCache) {
-    grammarCache = loadGrammarIndex()
-      .then((rows): ListData => ({ items: rows.map(grammarItem), offline: false }))
+/** Все уроки грамматики активного языка. */
+export function loadGrammarSet(force = false, lang: StudyLangCode = getStudyLangCode()): Promise<ListData> {
+  if (force) grammarCacheByLang.delete(lang);
+  let p = grammarCacheByLang.get(lang);
+  if (!p) {
+    p = loadGrammarIndex(lang)
+      .then((rows): ListData => ({ items: rows.map((r) => grammarItem(r, lang)), offline: false }))
       .catch((): ListData => {
+        if (lang !== 'en') return { items: [], offline: true };
         const items = LEVELS.flatMap((lv) => demoLevel(lv).grammar);
         const seen = new Set<string>();
         return { items: items.filter((x) => (seen.has(x.key) ? false : (seen.add(x.key), true))), offline: true };
       });
+    grammarCacheByLang.set(lang, p);
   }
-  return grammarCache;
+  return p;
 }
 
 let phrasalCache: Promise<ListData> | null = null;
@@ -237,7 +264,7 @@ export function loadFormationSet(force = false): Promise<FormationData> {
 export function clearSetsCache() {
   cefrCache.clear();
   verbsCache = null;
-  grammarCache = null;
+  grammarCacheByLang.clear();
   phrasalCache = null;
   formationCache = null;
 }

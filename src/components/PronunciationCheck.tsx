@@ -43,6 +43,8 @@ type Props = {
   initialMode?: Mode;
   /** Язык образца: книга может быть не только английской. */
   language?: string;
+  /** Код изучаемого языка ('en', 'de', 'es', 'fr', 'it') для проверки поддержки Vosk ASR. */
+  studyLang?: string;
   /** Чтение книги проверяем, но в слоты склада и задания ничего не пишем. */
   reportQuality?: boolean;
   /** Колбэк для экранов с собственным счётчиком качественных повторений. */
@@ -73,6 +75,7 @@ export function PronunciationCheck({
   practiceSentenceKeys = [],
   initialMode = 'word',
   language = 'en-US',
+  studyLang = 'en',
   reportQuality = true,
   onResult,
 }: Props) {
@@ -337,8 +340,12 @@ export function PronunciationCheck({
     setError(null);
     setResult(null);
     setLevel(0);
+    if (studyLang && studyLang !== 'en') {
+      setError('Проверка произношения через Vosk сейчас настроена только для английского. Вы можете слушать озвучку и тренировать фразу самостоятельно.');
+      return;
+    }
     if (!asr?.ok) {
-      setError(`Распознавание недоступно: ${asr?.reason ?? 'проверьте сервер'}.`);
+      setError('Распознавание недоступно: ' + (asr?.reason ?? 'проверьте сервер') + '.');
       return;
     }
     setPhase('recording');
@@ -417,7 +424,7 @@ export function PronunciationCheck({
         </Pressable>
         <View style={styles.promptText}>
           <Text style={styles.promptLabel}>
-            {mode === 'translation' ? 'ПЕРЕВЕДИТЕ НА АНГЛИЙСКИЙ' : 'ПРОИЗНЕСИТЕ'}
+            {mode === 'translation' ? (studyLang === 'en' ? 'ПЕРЕВЕДИТЕ НА АНГЛИЙСКИЙ' : 'ПЕРЕВЕДИТЕ НА ИЗУЧАЕМЫЙ ЯЗЫК') : 'ПРОИЗНЕСИТЕ'}
           </Text>
           <Text style={styles.expected}>{prompt}</Text>
           {hint ? <Text style={styles.revealText}>{reveal}</Text> : null}
