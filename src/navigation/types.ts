@@ -30,6 +30,9 @@ export type FrequencyStackParams = {
   SetsGrammar: undefined;
   SetsPhrasal: undefined;
   SetsFormation: undefined;
+  Books: { fromBasket?: boolean } | undefined;
+  BookReader: { id: number; title?: string; position?: number; assign?: boolean; fromBasket?: boolean };
+  FreeBooks: { fromBasket?: boolean } | undefined;
   WordCardPath: PathStackParams['WordCardPath'];
 };
 
@@ -37,6 +40,10 @@ export type BasketStackParams = {
   BasketHome: undefined;
   TeacherLessonBasket: undefined;
   TaskDetail: { id: number };
+  Books: { fromBasket?: boolean } | undefined;
+  BookReader: { id: number; title?: string; position?: number; assign?: boolean; fromBasket?: boolean };
+  BookHomework: { taskId: number; itemKey: string };
+  FreeBooks: { fromBasket?: boolean } | undefined;
   WordCardPath: PathStackParams['WordCardPath'];
 };
 

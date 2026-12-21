@@ -256,6 +256,13 @@ export function SetsHomeScreen({ navigation }: NativeStackScreenProps<FrequencyS
         countText={counts.formation ? plural(counts.formation, 'карточка', 'карточки', 'карточек') : ''}
         onPress={() => navigation.navigate('SetsFormation')}
       />
+      <SetTile
+        icon="📖"
+        title="Книги"
+        subtitle="Загрузите свою книгу, читайте постранично, слушайте текст, узнавайте перевод слова долгим удержанием."
+        countText="Свои книги · чтение"
+        onPress={() => navigation.navigate('Books')}
+      />
     </PathScaffold>
   );
 }

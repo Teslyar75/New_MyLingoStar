@@ -1,4 +1,4 @@
-/** Профиль: аккаунт, статус связи с сервером и Vosk ASR, легенда цветов дорожки. */
+/** Профиль: аккаунт, оформление (скины Star Typing), статус связи с сервером и Vosk ASR, легенда цветов дорожки. */
 import { StyleSheet, Text, View } from 'react-native';
 
 import { API_URL } from '../api/client';
@@ -8,6 +8,7 @@ import { useAppState } from '../context/AppStateContext';
 import { STATUS_COLORS, STATUS_LABELS } from '../curriculum/types';
 import type { NodeStatus } from '../curriculum/types';
 import { colors, useSkinStyles } from '../theme';
+import { SkinSection } from '../theme/SkinPicker';
 import { Button, Card } from '../ui/kit';
 
 export function ProfileScreen() {
@@ -26,6 +27,10 @@ export function ProfileScreen() {
         ) : (
           <Text style={s.muted}>Вы не вошли. Прогресс демо хранится только на этом устройстве.</Text>
         )}
+      </Card>
+
+      <Card>
+        <SkinSection hint="Цвета и форма приложения — те же скины, что в Star Typing. Нажмите на плитку, чтобы сразу перекрасить приложение. Выбор сохраняется на этом устройстве." />
       </Card>
 
       <Card>

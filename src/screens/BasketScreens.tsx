@@ -17,6 +17,8 @@ import type { PathItem } from '../curriculum/types';
 import type { BasketStackParams } from '../navigation/types';
 import { colors, useSkinStyles } from '../theme';
 import { Button, Card, Loading, Notice, ProgressBar } from '../ui/kit';
+import { decodeBookHomeworkItem, isBookHomeworkItem, loadReadingProgress } from '../books/bookStore';
+import { formatClock, formatParagraphRanges } from '../books/bookText';
 
 export function BasketHomeScreen({ navigation }: NativeStackScreenProps<BasketStackParams, 'BasketHome'>) {
   const s = useSkinStyles(makeStyles);
@@ -85,12 +87,23 @@ export function BasketHomeScreen({ navigation }: NativeStackScreenProps<BasketSt
         </Card>
       ) : null}
 
+      {isTeacher ? (
+        <Card>
+          <Text style={s.h}>📖 Книги</Text>
+          <Text style={s.muted}>Загрузите книгу, откройте её и выберите пронумерованные абзацы (¶1, ¶2…) для домашнего задания по чтению.</Text>
+          <Button title="📖 Книги: задать абзацы как ДЗ" kind="secondary" onPress={() => navigation.navigate('Books', { fromBasket: true })} />
+        </Card>
+      ) : (
+        <Button title="📖 Мои книги" kind="secondary" small onPress={() => navigation.navigate('Books', { fromBasket: true })} />
+      )}
+
       <Text style={[s.h, { marginTop: 14 }]}>Задания</Text>
       {loading ? <Loading /> : null}
       {error ? <Notice tone="warn" text={error} /> : null}
       {!loading && !error && tasks.length === 0 ? <Notice text="Заданий пока нет." /> : null}
       {tasks.map((t) => {
         const m = LESSON_MARK.exec(t.note ?? '');
+        const isBook = (t.items ?? []).some((it) => isBookHomeworkItem(it));
         return (
           <View key={t.id} style={{ marginBottom: 8 }}>
             <Card>
@@ -98,6 +111,7 @@ export function BasketHomeScreen({ navigation }: NativeStackScreenProps<BasketSt
                 {m ? '📘 ' : ''}
                 {t.title}
                 {m ? '  ·  урок-ДЗ' : ''}
+                {isBook ? '  ·  📖 чтение книги' : ''}
               </Text>
               <Text style={s.muted}>
                 {t.role === 'assigned' ? 'Назначено мне' : t.role === 'created' ? 'Создано мной' : 'Своё'} · пунктов {t.done_items}/
@@ -167,10 +181,17 @@ export function TaskDetailScreen({ navigation, route }: NativeStackScreenProps<B
   const [task, setTask] = useState<PracticeTask | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [openKey, setOpenKey] = useState<string | null>(null);
+  const [bookGood, setBookGood] = useState<Record<string, number>>({});
 
   const load = useCallback(async () => {
     try {
-      setTask(await practiceTask(id));
+      const t = await practiceTask(id);
+      setTask(t);
+      const local: Record<string, number> = {};
+      for (const it of t.items ?? []) {
+        if (isBookHomeworkItem(it)) local[it.key] = (await loadReadingProgress(id, it.key)).good;
+      }
+      setBookGood(local);
     } catch {
       setError('Не удалось загрузить задание.');
     }
@@ -185,6 +206,22 @@ export function TaskDetailScreen({ navigation, route }: NativeStackScreenProps<B
   const nodes: PathNode[] = items.map((it, i) => {
     const status = it.done ? 'mastered' : it.attempts > 0 ? 'in_progress' : 'not_started';
     const p = practiceItemToPath(it);
+    if (isBookHomeworkItem(it)) {
+      const hw = decodeBookHomeworkItem(it);
+      const ranges = hw ? formatParagraphRanges(hw.paragraphs.map((x) => x.n)) : '';
+      const need = hw?.required ?? task?.goal ?? 1;
+      const good = Math.max(it.good, bookGood[it.key] ?? 0);
+      return {
+        id: it.key,
+        marker: '📖',
+        title: 'Чтение книги: ' + (hw?.title ?? it.label),
+        subtitle: ['абзацы ' + ranges, 'качественных прочтений ' + Math.min(good, need) + ' / ' + need, hw ? 'время ' + formatClock(hw.limitSec) : '']
+          .filter(Boolean)
+          .join(' · '),
+        info: { status: good >= need ? 'mastered' : it.attempts > 0 || good > 0 ? 'in_progress' : 'not_started', pct: Math.min(100, Math.round((good / need) * 100)), done: good >= need ? 1 : 0, total: 1 },
+        onPress: () => navigation.navigate('BookHomework', { taskId: id, itemKey: it.key }),
+      };
+    }
     return {
       id: it.key,
       marker: String(i + 1),
