@@ -1,0 +1,103 @@
+/** Вход тем же позывным и PIN, что на десктопе и в вебе. Есть вход в офлайн-демо. */
+import { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { API_URL, ApiError } from '../api/client';
+import { useAuth } from '../auth/AuthContext';
+import { useAppState } from '../context/AppStateContext';
+import { colors, gap, shape, type as font, useSkinStyles } from '../theme';
+import { Button } from '../ui/kit';
+
+function messageFor(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === 'bad_pin') return 'Позывной или PIN не подошли.';
+    if (error.code === 'pin_locked') return 'Слишком много попыток. Подождите немного.';
+    if (error.status === 401) return 'Не удалось войти. Проверьте позывной и PIN.';
+    return error.message;
+  }
+  return `Не удалось связаться с сервером ${API_URL}. Можно открыть офлайн-демо.`;
+}
+
+export function LoginScreen() {
+  const s = useSkinStyles(makeStyles);
+  const { signIn, signUp } = useAuth();
+  const { setDemo, server } = useAppState();
+  const [callsign, setCallsign] = useState('George Orwell');
+  const [pin, setPin] = useState('1984');
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async () => {
+    if (!callsign.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (mode === 'login') await signIn(callsign.trim(), pin);
+      else await signUp(callsign.trim(), pin);
+      setDemo(false);
+    } catch (e) {
+      setError(messageFor(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <SafeAreaView style={s.safe}>
+      <ScrollView contentContainerStyle={s.wrap} keyboardShouldPersistTaps="handled">
+        <Text style={s.brand}>MyLingoStar</Text>
+        <Text style={s.title}>Английский · путь уроков</Text>
+        <Text style={s.lead}>Входите тем же аккаунтом, что и на десктопе и в вебе Star Typing. Прогресс и словарь общие.</Text>
+        <Text style={s.status}>
+          Сервер {API_URL}: {server === 'checking' ? 'проверяем…' : server === 'online' ? 'на связи' : 'недоступен'}
+        </Text>
+
+        <View style={s.form}>
+          <Text style={s.label}>Позывной</Text>
+          <TextInput style={s.input} value={callsign} onChangeText={setCallsign} autoCapitalize="none" autoCorrect={false} placeholderTextColor={colors.muted} />
+          <Text style={s.label}>PIN</Text>
+          <TextInput style={s.input} value={pin} onChangeText={setPin} secureTextEntry keyboardType="numeric" placeholderTextColor={colors.muted} />
+          {error ? <Text style={s.error}>{error}</Text> : null}
+          <Button title={busy ? 'Подождите…' : mode === 'login' ? 'Войти' : 'Создать аккаунт'} onPress={submit} disabled={busy} />
+          <Pressable onPress={() => setMode(mode === 'login' ? 'register' : 'login')}>
+            <Text style={s.switch}>{mode === 'login' ? 'Нет аккаунта? Зарегистрироваться' : 'Уже есть аккаунт? Войти'}</Text>
+          </Pressable>
+        </View>
+        <Button title="Открыть офлайн-демо без входа" kind="secondary" onPress={() => setDemo(true)} />
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const makeStyles = () =>
+  StyleSheet.create({
+    safe: { flex: 1, backgroundColor: colors.bg },
+    wrap: { padding: gap.large, gap: gap.small, width: '100%', maxWidth: 520, alignSelf: 'center' },
+    brand: { color: colors.accent, fontSize: 34, fontWeight: '900', marginTop: 30 },
+    title: { color: colors.text, fontSize: font.heading, fontWeight: '700' },
+    lead: { color: colors.muted, fontSize: font.body },
+    status: { color: colors.muted, fontSize: font.caption },
+    form: {
+      backgroundColor: colors.card,
+      borderRadius: shape.card,
+      borderWidth: 1,
+      borderColor: colors.line,
+      padding: gap.medium,
+      gap: gap.small,
+      marginVertical: gap.medium,
+    },
+    label: { color: colors.muted, fontSize: font.caption },
+    input: {
+      borderWidth: 1,
+      borderColor: colors.line,
+      borderRadius: shape.button,
+      padding: 10,
+      color: colors.text,
+      backgroundColor: colors.cardAlt,
+      fontSize: font.body,
+    },
+    error: { color: colors.danger },
+    switch: { color: colors.accent, textAlign: 'center', paddingVertical: 6 },
+  });

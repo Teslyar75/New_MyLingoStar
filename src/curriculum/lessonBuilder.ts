@@ -1,0 +1,249 @@
+/**
+ * Генератор уроков A1–C2.
+ *
+ * Урок = тематический блок слов уровня CEFR + частотные слова этих же слов +
+ * грамматика (Мёрфи / Advanced) + фразовые глаголы + словообразование уровня.
+ * A1–B2 делятся по темам из данных CEFR (`topic`), C1–C2 (и слова без темы)
+ * режутся на уроки по 25–35 слов с названиями из открытой программы.
+ */
+import type { GrammarLessonRow } from '../api/client';
+import { loadLevelSource, type CefrWord, type LevelSource } from './contentApi';
+import { OPEN_TOPICS, POS_TOPICS, TOPIC_GRAMMAR_HINTS, posTopicTitle } from './openCurriculum';
+import type { Lesson, LessonBlock, LevelCurriculum, LevelId, PathItem } from './types';
+import { LEVEL_TITLES, baseLevel, freqTagForRank } from './types';
+
+const TARGET_LESSON_SIZE = 30;
+const MIN_TOPIC_SIZE = 8;
+
+function wordItem(w: CefrWord, level: LevelId): PathItem {
+  return {
+    key: `w:${w.id || w.slug || w.word}`,
+    kind: 'word',
+    wordId: w.id || undefined,
+    slug: w.slug,
+    label: w.word,
+    ipa: w.ipa,
+    translation: w.translation ?? w.ru,
+    pos: w.pos,
+    topic: w.topic,
+    level,
+    serverKnown: !!w.known,
+    examples: [],
+  };
+}
+
+function chunk<T>(arr: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+  return out;
+}
+
+type Draft = { title: string; subtitle?: string; words: PathItem[] };
+
+/** Делит слова уровня на уроки. */
+export function splitIntoLessons(level: LevelId, words: PathItem[]): Draft[] {
+  const drafts: Draft[] = [];
+  const themed = new Map<string, PathItem[]>();
+  const rest: PathItem[] = [];
+  const posGroups = new Map<string, PathItem[]>();
+
+  for (const w of words) {
+    const t = (w.topic ?? '').trim();
+    if (!t) rest.push(w);
+    else if (POS_TOPICS.has(t)) {
+      if (!posGroups.has(t)) posGroups.set(t, []);
+      posGroups.get(t)!.push(w);
+    } else {
+      if (!themed.has(t)) themed.set(t, []);
+      themed.get(t)!.push(w);
+    }
+  }
+
+  // Маленькие темы объединяем в «Разное».
+  const misc: PathItem[] = [];
+  const topics = [...themed.entries()].sort((a, b) => b[1].length - a[1].length);
+  for (const [topic, list] of topics) {
+    if (list.length < MIN_TOPIC_SIZE) {
+      misc.push(...list);
+      continue;
+    }
+    const parts = chunk(list, TARGET_LESSON_SIZE + 5 > list.length ? list.length : TARGET_LESSON_SIZE);
+    parts.forEach((p, i) =>
+      drafts.push({ title: parts.length > 1 ? `${topic} · часть ${i + 1}` : topic, subtitle: `Тема: ${topic}`, words: p }),
+    );
+  }
+  if (misc.length) {
+    chunk(misc, TARGET_LESSON_SIZE).forEach((p, i, all) =>
+      drafts.push({ title: all.length > 1 ? `Разные темы · часть ${i + 1}` : 'Разные темы', words: p }),
+    );
+  }
+  for (const [topic, list] of posGroups) {
+    const parts = chunk(list, TARGET_LESSON_SIZE);
+    parts.forEach((p, i) => drafts.push({ title: posTopicTitle(topic, i + 1, parts.length), words: p }));
+  }
+
+  // Слова без темы (C1–C2): уроки по ~30 слов с названиями открытой программы.
+  if (rest.length) {
+    const names = OPEN_TOPICS[level];
+    const count = Math.max(1, Math.ceil(rest.length / TARGET_LESSON_SIZE));
+    const size = Math.ceil(rest.length / count);
+    chunk(rest, size).forEach((p, i) => {
+      const name = names[i % names.length];
+      const round = Math.floor(i / names.length);
+      drafts.push({ title: round ? `${name} · ${round + 1}` : name, subtitle: 'Тематический урок', words: p });
+    });
+  }
+  return drafts;
+}
+
+function grammarItem(g: GrammarLessonRow): PathItem {
+  const src = g.source === 'advanced' ? 'advanced' : 'murphy';
+  const num = typeof g.n === 'number' ? `U${g.n}` : String(g.n).toUpperCase();
+  return {
+    key: `g:${src}:${g.id}`,
+    kind: 'grammar',
+    sourceId: g.id,
+    grammarSource: src,
+    label: `${num} · ${g.title}`,
+    detail: g.summary || g.en,
+    level: g.level,
+    topic: g.module,
+    serverKnown: !!g.worked,
+    examples: [],
+  };
+}
+
+function grammarPool(level: LevelId, rows: GrammarLessonRow[]): GrammarLessonRow[] {
+  const base = baseLevel(level);
+  const half = level.endsWith('.2') ? 2 : level.endsWith('.1') ? 1 : 0;
+  let pool = rows.filter((g) => (g.level || '').toUpperCase().startsWith(base));
+  if (half && pool.length > 2) {
+    const mid = Math.ceil(pool.length / 2);
+    pool = half === 1 ? pool.slice(0, mid) : pool.slice(mid);
+  }
+  return pool;
+}
+
+function pickGrammar(draft: Draft, pool: GrammarLessonRow[], cursor: number, n: number): { items: PathItem[]; cursor: number } {
+  if (!pool.length) return { items: [], cursor };
+  const hint = TOPIC_GRAMMAR_HINTS.find((h) => h.topic.test(draft.title));
+  const picked: GrammarLessonRow[] = [];
+  if (hint) {
+    for (const g of pool) if (picked.length < n && hint.modules.includes(g.module)) picked.push(g);
+  }
+  let c = cursor;
+  while (picked.length < n && c < cursor + pool.length) {
+    const g = pool[c % pool.length];
+    if (!picked.includes(g)) picked.push(g);
+    c += 1;
+  }
+  return { items: picked.map(grammarItem), cursor: c };
+}
+
+function distribute<T>(all: T[], lessons: number, i: number): T[] {
+  if (!lessons) return [];
+  return all.filter((_, k) => k % lessons === i);
+}
+
+export function buildLevel(src: LevelSource): LevelCurriculum {
+  const level = src.level;
+  let drafts: Draft[];
+  let grammar: PathItem[][] = [];
+  let phrasalAll: PathItem[] = [];
+  let formationAll: PathItem[] = [];
+
+  if (src.offline && src.demo) {
+    const byTopic = new Map<string, PathItem[]>();
+    for (const w of src.demo.words) {
+      const t = w.topic ?? 'Урок';
+      if (!byTopic.has(t)) byTopic.set(t, []);
+      byTopic.get(t)!.push(w);
+    }
+    drafts = [...byTopic.entries()].map(([title, words]) => ({ title, words }));
+    grammar = drafts.map((_, i) => (i === 0 ? src.demo!.grammar : src.demo!.grammar.slice(0, 1)));
+    phrasalAll = src.demo.phrasal;
+    formationAll = src.demo.formation;
+  } else {
+    drafts = splitIntoLessons(level, src.words.map((w) => wordItem(w, level)));
+    const pool = grammarPool(level, src.grammar);
+    let cursor = 0;
+    grammar = drafts.map((d) => {
+      const r = pickGrammar(d, pool, cursor, 2);
+      cursor = r.cursor;
+      return r.items;
+    });
+
+    const base = baseLevel(level);
+    const known = src.phrasal?.known_ids ?? [];
+    phrasalAll = (src.phrasal?.verbs ?? []).flatMap((v) =>
+      (v.entries ?? [])
+        .filter((e) => (e.level || '').toUpperCase() === base || (!e.level && base === 'B1'))
+        .map<PathItem>((e) => ({
+          key: `p:${e.id}`,
+          kind: 'phrasal',
+          sourceId: e.id,
+          label: e.phrase,
+          translation: e.meaning_ru,
+          detail: `${v.verb} — ${v.ru}`,
+          level: e.level,
+          serverKnown: known.includes(e.id),
+          examples: (e.examples ?? []).map((x) => ({ en: x.en, ru: x.ru })),
+        })),
+    );
+    formationAll = (src.formation?.entries ?? [])
+      .filter((e) => (e.level || '').toUpperCase() === base)
+      .map<PathItem>((e) => ({
+        key: `f:${e.id}`,
+        kind: 'formation',
+        sourceId: e.id,
+        label: e.base && e.derived ? `${e.base} → ${e.derived}` : e.derived || e.base || e.id,
+        translation: e.meaning_ru,
+        detail: [e.affix, e.rule].filter(Boolean).join(' · '),
+        ipa: e.ipa,
+        level: e.level,
+        serverKnown: !!e.known,
+        examples: e.example_en ? [{ en: e.example_en, ru: e.example_ru }] : [],
+      }));
+  }
+
+  const n = drafts.length;
+  const lessons: Lesson[] = drafts.map((d, i) => {
+    const id = `${level}-L${i + 1}`;
+    const freq = d.words
+      .filter((w) => !!w.freqTag || !!w.rank)
+      .slice()
+      .sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9))
+      .map((w) => ({ ...w, freqTag: w.freqTag ?? freqTagForRank(w.rank) }));
+    const blocks: LessonBlock[] = [
+      { id: `${id}:words`, kind: 'words', title: 'Слова темы', items: d.words },
+      { id: `${id}:frequency`, kind: 'frequency', title: 'Частотные слова урока', items: freq.length ? freq : d.words },
+      { id: `${id}:grammar`, kind: 'grammar', title: 'Грамматика', items: grammar[i] ?? [] },
+      { id: `${id}:phrasal`, kind: 'phrasal', title: 'Фразовые глаголы', items: distribute(phrasalAll, n, i) },
+      { id: `${id}:formation`, kind: 'formation', title: 'Словообразование', items: distribute(formationAll, n, i) },
+    ];
+    return { id, level, index: i + 1, title: d.title, subtitle: d.subtitle, blocks };
+  });
+
+  return { level, title: LEVEL_TITLES[level], lessons, unlocked: src.unlocked, hint: src.hint };
+}
+
+const built = new Map<LevelId, Promise<{ curriculum: LevelCurriculum; offline: boolean }>>();
+
+export function getLevelCurriculum(level: LevelId, force = false): Promise<{ curriculum: LevelCurriculum; offline: boolean }> {
+  if (force) built.delete(level);
+  let p = built.get(level);
+  if (!p) {
+    p = loadLevelSource(level, force).then((src) => ({ curriculum: buildLevel(src), offline: src.offline }));
+    built.set(level, p);
+  }
+  return p;
+}
+
+export function resetCurriculum() {
+  built.clear();
+}
+
+export async function findLesson(level: LevelId, lessonId: string): Promise<Lesson | undefined> {
+  const { curriculum } = await getLevelCurriculum(level);
+  return curriculum.lessons.find((l) => l.id === lessonId);
+}

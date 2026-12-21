@@ -1,0 +1,67 @@
+/** Состояние связи с сервером/Vosk, офлайн-демо и выбранный уровень. */
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
+
+import { asrStatus } from '../api/client';
+import { useAuth } from '../auth/AuthContext';
+import { pingServer } from '../curriculum/contentApi';
+import { loadProgress } from '../curriculum/progress';
+import type { LevelId } from '../curriculum/types';
+
+type ServerState = 'checking' | 'online' | 'offline';
+
+type Ctx = {
+  server: ServerState;
+  asr: { ok: boolean; reason?: string | null } | null;
+  demo: boolean;
+  setDemo: (v: boolean) => void;
+  checkConnection: () => Promise<void>;
+  level: LevelId;
+  setLevel: (l: LevelId) => void;
+};
+
+const AppStateContext = createContext<Ctx | null>(null);
+
+export function AppStateProvider({ children }: { children: ReactNode }) {
+  const { pilot } = useAuth();
+  const [server, setServer] = useState<ServerState>('checking');
+  const [asr, setAsr] = useState<{ ok: boolean; reason?: string | null } | null>(null);
+  const [demo, setDemo] = useState(false);
+  const [level, setLevel] = useState<LevelId>('A1');
+
+  const checkConnection = useCallback(async () => {
+    setServer('checking');
+    const ok = await pingServer();
+    setServer(ok ? 'online' : 'offline');
+    if (ok) {
+      try {
+        const a = await asrStatus();
+        setAsr({ ok: !!a.ok, reason: a.reason });
+      } catch {
+        setAsr({ ok: false, reason: 'нет ответа' });
+      }
+    } else {
+      setAsr({ ok: false, reason: 'сервер недоступен' });
+    }
+  }, []);
+
+  useEffect(() => {
+    void checkConnection();
+  }, [checkConnection]);
+
+  useEffect(() => {
+    void loadProgress(pilot?.id ?? (demo ? 'demo' : null));
+  }, [pilot?.id, demo]);
+
+  const value = useMemo(
+    () => ({ server, asr, demo, setDemo, checkConnection, level, setLevel }),
+    [server, asr, demo, checkConnection, level],
+  );
+  return <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>;
+}
+
+export function useAppState(): Ctx {
+  const v = useContext(AppStateContext);
+  if (!v) throw new Error('useAppState must be used inside AppStateProvider');
+  return v;
+}

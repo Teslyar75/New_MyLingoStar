@@ -1,0 +1,193 @@
+/**
+ * Прогресс дорожки MyLingoStar и агрегация статусов снизу вверх:
+ * примеры предложений → слово → набор (блок) → урок → уровень.
+ *
+ * Хранится локально на устройстве (по аккаунту). Отметки сервера «знаю»
+ * учитываются как «в процессе», пока нет оценки произношения.
+ */
+import { useSyncExternalStore } from 'react';
+
+import { kvGet, kvSet } from '../storage/kv';
+import type { Lesson, LessonBlock, LevelCurriculum, NodeStatus, PathItem } from './types';
+
+export const PASS_SCORE = 80;
+export const REVIEW_AFTER_DAYS = 7;
+
+export type ExampleProgress = { best: number; last: number; attempts: number; at: number };
+export type ItemProgress = {
+  examples: Record<number, ExampleProgress>;
+  /** Лучшая оценка произношения самого слова/фразы (режим «слово»). */
+  wordBest?: number;
+  known?: boolean;
+  at?: number;
+};
+
+type Store = Record<string, ItemProgress>;
+
+let store: Store = {};
+let scope = 'guest';
+let version = 0;
+const listeners = new Set<() => void>();
+
+function emit() {
+  version += 1;
+  listeners.forEach((l) => l());
+}
+
+const storageKey = () => `mylingo.progress.${scope}`;
+
+export async function loadProgress(pilotId: number | string | null | undefined) {
+  scope = pilotId ? String(pilotId) : 'guest';
+  try {
+    const raw = await kvGet(storageKey());
+    store = raw ? (JSON.parse(raw) as Store) : {};
+  } catch {
+    store = {};
+  }
+  emit();
+}
+
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+function persist() {
+  if (saveTimer) clearTimeout(saveTimer);
+  const key = storageKey();
+  const snapshot = JSON.stringify(store);
+  saveTimer = setTimeout(() => {
+    void kvSet(key, snapshot);
+  }, 250);
+}
+
+function entry(key: string): ItemProgress {
+  if (!store[key]) store[key] = { examples: {} };
+  return store[key];
+}
+
+export function recordExampleScore(itemKey: string, index: number, score: number) {
+  const e = entry(itemKey);
+  const prev = e.examples[index];
+  e.examples[index] = {
+    best: Math.max(prev?.best ?? 0, score),
+    last: score,
+    attempts: (prev?.attempts ?? 0) + 1,
+    at: Date.now(),
+  };
+  e.at = Date.now();
+  persist();
+  emit();
+}
+
+export function recordWordScore(itemKey: string, score: number) {
+  const e = entry(itemKey);
+  e.wordBest = Math.max(e.wordBest ?? 0, score);
+  e.at = Date.now();
+  persist();
+  emit();
+}
+
+export function setItemKnown(itemKey: string, known: boolean) {
+  const e = entry(itemKey);
+  e.known = known;
+  e.at = Date.now();
+  persist();
+  emit();
+}
+
+export function getItemProgress(itemKey: string): ItemProgress | undefined {
+  return store[itemKey];
+}
+
+export function useProgressVersion(): number {
+  return useSyncExternalStore(
+    (cb) => {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+    () => version,
+    () => version,
+  );
+}
+
+export type StatusInfo = {
+  status: NodeStatus;
+  /** 0…100 */
+  pct: number;
+  done: number;
+  total: number;
+};
+
+const DAY = 24 * 3600 * 1000;
+
+export function exampleStatus(itemKey: string, index: number): StatusInfo {
+  const p = store[itemKey]?.examples[index];
+  if (!p || p.attempts === 0) return { status: 'not_started', pct: 0, done: 0, total: 1 };
+  if (p.best >= PASS_SCORE) {
+    const stale = Date.now() - p.at > REVIEW_AFTER_DAYS * DAY && p.last < PASS_SCORE;
+    return stale
+      ? { status: 'needs_review', pct: p.best, done: 0, total: 1 }
+      : { status: 'mastered', pct: 100, done: 1, total: 1 };
+  }
+  if (p.last < PASS_SCORE) return { status: 'needs_review', pct: p.best, done: 0, total: 1 };
+  return { status: 'in_progress', pct: p.best, done: 0, total: 1 };
+}
+
+export function aggregate(children: StatusInfo[]): StatusInfo {
+  const total = children.length;
+  if (total === 0) return { status: 'not_started', pct: 0, done: 0, total: 0 };
+  const done = children.filter((c) => c.status === 'mastered').length;
+  const pct = Math.round(children.reduce((s, c) => s + (c.status === 'mastered' ? 100 : c.pct), 0) / total);
+  let status: NodeStatus;
+  if (children.some((c) => c.status === 'needs_review')) status = 'needs_review';
+  else if (done === total) status = 'mastered';
+  else if (children.some((c) => c.status !== 'not_started')) status = 'in_progress';
+  else status = 'not_started';
+  return { status, pct: status === 'mastered' ? 100 : pct, done, total };
+}
+
+export function itemStatus(item: PathItem): StatusInfo {
+  const p = store[item.key];
+  const n = item.examples.length;
+  if (n > 0) {
+    const children = item.examples.map((_, i) => exampleStatus(item.key, i));
+    const agg = aggregate(children);
+    if (agg.status === 'not_started') {
+      if (p?.wordBest !== undefined) {
+        return p.wordBest >= PASS_SCORE
+          ? { status: 'in_progress', pct: 50, done: 0, total: n }
+          : { status: 'needs_review', pct: p.wordBest, done: 0, total: n };
+      }
+      if (p?.known || item.serverKnown) return { status: 'in_progress', pct: 50, done: 0, total: n };
+    }
+    return agg;
+  }
+  // Примеры ещё не загружены (карточка слова открывается отдельно): оцениваем по слову.
+  if (p?.wordBest !== undefined) {
+    if (p.wordBest >= PASS_SCORE) return { status: 'mastered', pct: 100, done: 1, total: 1 };
+    return { status: 'needs_review', pct: p.wordBest, done: 0, total: 1 };
+  }
+  const ex = Object.values(p?.examples ?? {});
+  if (ex.length) {
+    return aggregate(
+      ex.map((e) =>
+        e.best >= PASS_SCORE
+          ? { status: 'mastered', pct: 100, done: 1, total: 1 }
+          : { status: 'needs_review', pct: e.best, done: 0, total: 1 },
+      ),
+    );
+  }
+  if (p?.known) return { status: 'mastered', pct: 100, done: 1, total: 1 };
+  if (item.serverKnown) return { status: 'in_progress', pct: 50, done: 0, total: 1 };
+  return { status: 'not_started', pct: 0, done: 0, total: 1 };
+}
+
+export function blockStatus(block: LessonBlock): StatusInfo {
+  return aggregate(block.items.map(itemStatus));
+}
+
+export function lessonStatus(lesson: Lesson): StatusInfo {
+  const blocks = lesson.blocks.filter((b) => b.items.length > 0);
+  return aggregate(blocks.map(blockStatus));
+}
+
+export function levelStatus(level: LevelCurriculum): StatusInfo {
+  return aggregate(level.lessons.map(lessonStatus));
+}
