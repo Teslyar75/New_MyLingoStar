@@ -129,8 +129,12 @@ export type BookHomework = {
   bookId: number;
   title: string;
   paragraphs: BookParagraph[];
-  /** Лимит времени на прочтение, секунд. */
+  /** Лимит времени на прочтение, секунд (0 = без лимита). Хранится в meta.limit_sec. */
   limitSec: number;
+  /** Точный лимит в секундах — то же значение, что limitSec (для новых заданий). */
+  timeLimitSec?: number;
+  /** Только для совместимости со старыми записями, где лимит мог храниться в минутах. */
+  timeLimitMin?: number;
   /** Нужное число качественных прочтений. */
   required: number;
 };
@@ -147,7 +151,7 @@ export function encodeBookHomeworkItem(hw: BookHomework, ranges: string): Practi
     book_id: hw.bookId,
     book_title: hw.title.slice(0, 120),
     paras: hw.paragraphs.map((p) => p.n).join(','),
-    limit_sec: hw.limitSec,
+    limit_sec: hw.timeLimitSec ?? hw.limitSec,
     required: hw.required,
   };
   // Тексты абзацев — кусками; сервер хранит только первые 12 ключей meta, поэтому
@@ -165,9 +169,21 @@ export function encodeBookHomeworkItem(hw: BookHomework, ranges: string): Practi
     type: 'grammar' as PracticeItemType,
     source_id: '',
     label: ('Чтение книги: ' + hw.title + ' · ' + ranges).slice(0, 160),
-    detail: ('Качественных прочтений: ' + hw.required + ' · время ' + Math.floor(hw.limitSec / 60) + ':' + String(hw.limitSec % 60).padStart(2, '0')).slice(0, 240),
+    detail: ('Качественных прочтений: ' + hw.required + ' · время ' + ((hw.timeLimitSec ?? hw.limitSec) > 0 ? Math.floor((hw.timeLimitSec ?? hw.limitSec) / 60) + ':' + String((hw.timeLimitSec ?? hw.limitSec) % 60).padStart(2, '0') : 'без лимита')).slice(0, 240),
     meta,
   };
+}
+
+/**
+ * Лимит в секундах: meta.limit_sec (точные секунды, 0 = без лимита).
+ * Старые записи без limit_sec: time_limit_sec, иначе минуты (time_limit_min / limit_min) × 60, иначе 120.
+ */
+function decodeLimitSec(meta: Meta): number {
+  const raw = meta.limit_sec ?? meta.time_limit_sec;
+  if (raw != null && raw !== '' && Number.isFinite(Number(raw))) return Math.max(0, Math.round(Number(raw)));
+  const min = meta.time_limit_min ?? meta.limit_min;
+  if (min != null && min !== '' && Number.isFinite(Number(min))) return Math.max(0, Math.round(Number(min) * 60));
+  return 120;
 }
 
 export function decodeBookHomeworkItem(it: PracticeItem): BookHomework | null {
@@ -190,11 +206,13 @@ export function decodeBookHomeworkItem(it: PracticeItem): BookHomework | null {
       .filter((x) => x > 0);
     paragraphs = nums.map((n) => ({ n, text: '' }));
   }
+  const limitSec = decodeLimitSec(meta);
   return {
     bookId: Number(meta.book_id ?? 0),
     title: String(meta.book_title ?? it.label ?? 'Книга'),
     paragraphs,
-    limitSec: Math.max(10, Number(meta.limit_sec ?? 120) || 120),
+    limitSec,
+    timeLimitSec: limitSec,
     required: Math.max(1, Number(meta.required ?? 3) || 3),
   };
 }

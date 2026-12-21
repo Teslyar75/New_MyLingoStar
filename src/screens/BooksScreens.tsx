@@ -29,6 +29,7 @@ import type { BookFile, LibraryBook, PracticeTask } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { BookParagraphText } from '../components/BookParagraphText';
 import { BookWordSheet } from '../components/BookWordSheet';
+import { TimeSlider, TimeStepButton } from '../components/TimeSlider';
 import { PathScaffold } from '../components/PathScaffold';
 import { PronunciationCheck } from '../components/PronunciationCheck';
 import {
@@ -60,6 +61,16 @@ import {
   splitSentences,
 } from '../books/bookText';
 import type { BookParagraph } from '../books/bookText';
+import {
+  MIN_LIMIT_SEC,
+  READING_WPM,
+  TIME_STEP_SEC,
+  countParagraphWords,
+  formatDurationRu,
+  impliedWpm,
+  recommendedSeconds,
+  sliderMaxSeconds,
+} from '../books/readingTime';
 import { plural } from '../curriculum/types';
 import type { BasketStackParams, FrequencyStackParams } from '../navigation/types';
 import { colors, useSkinStyles } from '../theme';
@@ -417,6 +428,8 @@ export function BookReaderScreen({
   const [selected, setSelected] = useState<number[]>([]);
   const [rangeFrom, setRangeFrom] = useState('');
   const [rangeTo, setRangeTo] = useState('');
+  /** Начало диапазона ДЗ, пока конец ещё не выбран (следующее нажатие задаёт конец). */
+  const [pickAnchor, setPickAnchor] = useState<number | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -589,8 +602,63 @@ export function BookReaderScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tts.active, tts.speaking, pages, pageReady]);
 
-  const togglePara = (n: number) =>
-    setSelected((cur) => (cur.includes(n) ? cur.filter((x) => x !== n) : [...cur, n].sort((a, b) => a - b)));
+  const rangeList = (lo: number, hi: number) => {
+    const out: number[] = [];
+    for (let i = lo; i <= hi; i += 1) out.push(i);
+    return out;
+  };
+
+  const clearSelection = () => {
+    setSelected([]);
+    setPickAnchor(null);
+  };
+
+  /**
+   * Выбор абзацев для ДЗ нажатием:
+   *  - ничего не выбрано → нажатый ¶N становится началом (выбран один абзац);
+   *  - начало выбрано, конца ещё нет → нажатие на тот же ¶N оставляет один абзац,
+   *    нажатие на другой ¶M выбирает весь диапазон между ними;
+   *  - диапазон уже выбран → нажатие раньше начала сдвигает начало, позже конца — конец,
+   *    внутри диапазона — это новый конец (диапазон укорачивается);
+   *  - повторное нажатие на единственный выбранный абзац снимает выбор.
+   */
+  const pickPara = (n: number) => {
+    if (!selected.length) {
+      setSelected([n]);
+      setPickAnchor(n);
+      return;
+    }
+    const lo = selected[0];
+    const hi = selected[selected.length - 1];
+    if (pickAnchor != null) {
+      if (n === pickAnchor) {
+        setPickAnchor(null); // подтвердить один абзац ¶N
+        return;
+      }
+      setSelected(rangeList(Math.min(pickAnchor, n), Math.max(pickAnchor, n)));
+      setPickAnchor(null);
+      return;
+    }
+    if (lo === hi && n === lo) {
+      clearSelection();
+      return;
+    }
+    if (n < lo) {
+      setSelected(rangeList(n, hi));
+      return;
+    }
+    if (n > hi) {
+      setSelected(rangeList(lo, n));
+      return;
+    }
+    // внутри диапазона (или на его границе) — новый конец
+    if (n === lo) {
+      setSelected([lo]);
+      setPickAnchor(lo);
+      return;
+    }
+    setSelected(rangeList(lo, n));
+  };
 
   const addRange = () => {
     const a = Number(rangeFrom);
@@ -598,11 +666,8 @@ export function BookReaderScreen({
     if (!a || !b) return;
     const lo = Math.max(1, Math.min(a, b));
     const hi = Math.min(paragraphs.length, Math.max(a, b));
-    setSelected((cur) => {
-      const set = new Set(cur);
-      for (let i = lo; i <= hi; i += 1) set.add(i);
-      return [...set].sort((x, y) => x - y);
-    });
+    setSelected(rangeList(lo, hi));
+    setPickAnchor(null);
   };
 
   const rootLabel = fromBasket ? (isTeacher ? 'Корзина ДЗ' : 'Задания') : 'Наборы';
@@ -673,7 +738,7 @@ export function BookReaderScreen({
         ) : null}
         <Text style={s.hint}>
           {assignMode
-            ? 'В режиме ДЗ номер ¶ выбирает абзац для задания. Долгое удержание слова (или правый клик) — перевод.'
+            ? 'В режиме ДЗ нажмите номер ¶ или сам абзац: первое нажатие задаёт начало, второе — конец, и все абзацы между ними выбираются сразу. Долгое удержание слова (или правый клик) — перевод.'
             : 'Нажмите номер ¶ или 🔈 у абзаца — книга начнёт читаться с него и дальше, страницы будут листаться сами. Пока идёт чтение, нажмите номер другого абзаца ниже — это граница, после которой чтение остановится (повторное нажатие на неё снимает границу). Долгое удержание слова (или правый клик) — перевод.'}
         </Text>
       </Card>
@@ -692,19 +757,37 @@ export function BookReaderScreen({
         <View style={{ marginTop: 10 }}>
           <Card>
             <Text style={s.h}>Выбор абзацев для ДЗ</Text>
-            <Text style={s.hint}>Нажимайте на номер ¶ или на сам абзац, чтобы выбрать его. Можно листать страницы — выбор сохраняется.</Text>
+            <Text style={s.hint}>
+              1) Нажмите номер ¶ или сам абзац — это начало (¶N). 2) Нажмите абзац, где чтение должно закончиться (¶M), — выберется весь диапазон ¶N…¶M.
+              Один абзац: нажмите его и ещё раз нажмите тот же ¶N (или просто оставьте). Повторное нажатие на единственный выбранный абзац снимает выбор. Чтобы поправить границы, нажмите абзац раньше начала или позже конца. Можно листать страницы — выбор сохраняется.
+            </Text>
             <View style={s.row}>
               <Text style={s.muted}>Диапазон ¶</Text>
               <TextInput style={[s.input, s.numInput]} keyboardType="numeric" value={rangeFrom} onChangeText={setRangeFrom} placeholder="от" placeholderTextColor={colors.muted} />
               <Text style={s.muted}>–</Text>
               <TextInput style={[s.input, s.numInput]} keyboardType="numeric" value={rangeTo} onChangeText={setRangeTo} placeholder="до" placeholderTextColor={colors.muted} />
               <Button small kind="secondary" title="Выбрать" onPress={addRange} />
-              <Button small kind="secondary" title="Вся страница" onPress={() => setSelected((cur) => [...new Set([...cur, ...(current?.paragraphs.map((p) => p.n) ?? [])])].sort((a, b) => a - b))} />
-              {selected.length ? <Button small kind="secondary" title="Сбросить" onPress={() => setSelected([])} /> : null}
+              <Button
+                small
+                kind="secondary"
+                title="Вся страница"
+                onPress={() => {
+                  const ns = current?.paragraphs.map((p) => p.n) ?? [];
+                  if (!ns.length) return;
+                  setSelected(rangeList(ns[0], ns[ns.length - 1]));
+                  setPickAnchor(null);
+                }}
+              />
+              {selected.length ? <Button small kind="secondary" title="Сбросить" onPress={clearSelection} /> : null}
             </View>
             <Text style={s.selectedText}>
-              Выбрано: {selected.length ? formatParagraphRanges(selected) : '—'}
+              {selected.length
+                ? 'Выбрано: ' + formatParagraphRanges(selected) + ' · ' + plural(countParagraphWords(paragraphs.filter((p) => selected.includes(p.n))), 'слово', 'слова', 'слов')
+                : 'Выбрано: —'}
             </Text>
+            {pickAnchor != null && selected.length ? (
+              <Text style={s.hint}>Начало: ¶{pickAnchor}. Теперь нажмите абзац-конец ¶M (или ещё раз ¶{pickAnchor}, чтобы задать только этот абзац).</Text>
+            ) : null}
           </Card>
         </View>
       ) : null}
@@ -722,7 +805,7 @@ export function BookReaderScreen({
           <View key={p.n} style={[s.para, inRange && s.paraInRange, reading && s.paraReading, assignMode && isSel && s.paraSelected]}>
             <View style={s.paraHead}>
               <Pressable
-                onPress={() => (assignMode ? togglePara(p.n) : onParaNumber(p.n))}
+                onPress={() => (assignMode ? pickPara(p.n) : onParaNumber(p.n))}
                 hitSlop={6}
                 accessibilityLabel={assignMode ? 'Выбрать абзац ' + p.n : 'Слушать с абзаца ' + p.n}
                 style={[
@@ -733,7 +816,19 @@ export function BookReaderScreen({
                 ]}
               >
                 <Text style={[s.paraNumText, assignMode && isSel && s.paraNumTextSel, !assignMode && (isStart || isEnd) && s.paraNumTextSel]}>
-                  {assignMode ? (isSel ? '☑ ' : '☐ ') : isStart ? '▶ ' : ''}¶{p.n}{!assignMode && isEnd ? ' ⏹' : ''}
+                  {assignMode
+                    ? isSel && selected.length && p.n === selected[0]
+                      ? '▶ '
+                      : isSel && selected.length > 1 && p.n === selected[selected.length - 1]
+                        ? '⏹ '
+                        : isSel
+                          ? '☑ '
+                          : '☐ '
+                    : isStart
+                      ? '▶ '
+                      : ''}
+                  ¶{p.n}
+                  {!assignMode && isEnd ? ' ⏹' : ''}
                 </Text>
               </Pressable>
               <Pressable
@@ -754,7 +849,7 @@ export function BookReaderScreen({
               {reading ? <Text style={s.readingLabel}>🔊 читается…</Text> : null}
             </View>
             {assignMode ? (
-              <Pressable onPress={() => togglePara(p.n)}>
+              <Pressable onPress={() => pickPara(p.n)}>
                 <BookParagraphText text={p.text} onWord={setWord} highlight={highlight} />
               </Pressable>
             ) : (
@@ -819,6 +914,8 @@ export function BookReaderScreen({
             bookId={id}
             bookTitle={bookTitle}
             paragraphs={paragraphs.filter((p) => selected.includes(p.n))}
+            bookLevel={cefrEst?.level ?? 'B1'}
+            bookLevelKnown={!!cefrEst}
           />
         </View>
       ) : null}
@@ -830,11 +927,22 @@ export function BookReaderScreen({
 
 // ================================================ панель выдачи ДЗ (учитель) ====
 
-function AssignPanel({ bookId, bookTitle, paragraphs }: { bookId: number; bookTitle: string; paragraphs: BookParagraph[] }) {
+function AssignPanel({
+  bookId,
+  bookTitle,
+  paragraphs,
+  bookLevel,
+  bookLevelKnown,
+}: {
+  bookId: number;
+  bookTitle: string;
+  paragraphs: BookParagraph[];
+  /** Автооценка CEFR книги (B1, если ещё не посчитана). */
+  bookLevel: CefrLevel;
+  bookLevelKnown: boolean;
+}) {
   const s = useSkinStyles(makeStyles);
   const [required, setRequired] = useState(3);
-  const [minutes, setMinutes] = useState('2');
-  const [seconds, setSeconds] = useState('0');
   const [students, setStudents] = useState<Array<{ id: number; name: string }>>([]);
   const [studentsError, setStudentsError] = useState<string | null>(null);
   const [studentIds, setStudentIds] = useState<number[]>([]);
@@ -843,6 +951,16 @@ function AssignPanel({ bookId, bookTitle, paragraphs }: { bookId: number; bookTi
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<string | null>(null);
+
+  // Лимит времени: 0 = без лимита.
+  const [limitSec, setLimitSec] = useState(120);
+  const [noLimit, setNoLimit] = useState(false);
+  /** Уровень, по которому подсказывается время (по умолчанию — уровень книги). */
+  const [levelChoice, setLevelChoice] = useState<CefrLevel | null>(null);
+  const activeLevel: CefrLevel = levelChoice ?? bookLevel;
+  /** Преподаватель сам двигал ползунок после последнего выбора абзацев. */
+  const manualRef = useRef(false);
+  const lastNoLimitValue = useRef(120);
 
   useEffect(() => {
     void (async () => {
@@ -860,21 +978,50 @@ function AssignPanel({ bookId, bookTitle, paragraphs }: { bookId: number; bookTi
     })();
   }, []);
 
-  const limitSec = Math.max(0, (Number(minutes) || 0) * 60 + (Number(seconds) || 0));
-  const words = paragraphs.reduce((a, p) => a + p.text.split(/\s+/).filter(Boolean).length, 0);
+  const words = countParagraphWords(paragraphs);
+  const selKey = paragraphs.map((p) => p.n).join(',');
+  const recFor = (lv: CefrLevel) => recommendedSeconds(words, READING_WPM[lv]);
+  const activeRec = recFor(activeLevel);
+
+  // Новый выбор абзацев (или смена уровня книги) — подставить рекомендованное время,
+  // если преподаватель не менял время вручную.
+  const prevSelKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (prevSelKey.current !== null && prevSelKey.current !== selKey) {
+      // Новый выбор абзацев — снова подсказываем рекомендованное время.
+      manualRef.current = false;
+      if (noLimit) setNoLimit(false);
+    }
+    prevSelKey.current = selKey;
+    if (!words || manualRef.current) return;
+    setLimitSec(activeRec);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selKey, words, activeRec]);
+
+  const setManual = (sec: number) => {
+    manualRef.current = true;
+    const v = Math.max(MIN_LIMIT_SEC, Math.round(sec / TIME_STEP_SEC) * TIME_STEP_SEC);
+    setLimitSec(v);
+    setNoLimit(false);
+  };
+
+  const sliderMax = sliderMaxSeconds(words, limitSec);
+  const effectiveLimit = noLimit ? 0 : limitSec;
+  const pace = impliedWpm(words, limitSec);
+  const wordsLabel = plural(words, 'слово', 'слова', 'слов');
 
   const submit = async () => {
     if (!paragraphs.length) {
       setResult('Сначала выберите хотя бы один абзац.');
       return;
     }
-    if (limitSec < 10) {
-      setResult('Укажите время на прочтение (не меньше 10 секунд).');
+    if (!noLimit && limitSec < 10) {
+      setResult('Укажите время на прочтение (не меньше 10 секунд) или выберите «Без лимита».');
       return;
     }
     setBusy(true);
     const r = await assignBookHomework({
-      hw: { bookId, title: bookTitle, paragraphs, limitSec, required },
+      hw: { bookId, title: bookTitle, paragraphs, limitSec: effectiveLimit, timeLimitSec: effectiveLimit, required },
       ranges,
       title: title.trim() || 'Чтение: ' + bookTitle + ' · ' + ranges,
       note,
@@ -887,9 +1034,8 @@ function AssignPanel({ bookId, bookTitle, paragraphs }: { bookId: number; bookTi
   return (
     <Card>
       <Text style={s.h}>📝 Домашнее задание: чтение абзацев</Text>
-      <Text style={s.muted}>
-        Абзацы: {paragraphs.length ? ranges : 'не выбраны'}
-        {paragraphs.length ? ' · ' + words + ' ' + plural(words, 'слово', 'слова', 'слов') : ''}
+      <Text style={s.selectedText}>
+        {paragraphs.length ? 'Выбрано: ' + ranges + ' · ' + wordsLabel : 'Абзацы не выбраны'}
       </Text>
 
       <Text style={s.label}>Количество качественных прочтений</Text>
@@ -900,25 +1046,101 @@ function AssignPanel({ bookId, bookTitle, paragraphs }: { bookId: number; bookTi
         <Text style={s.muted}>(1–10, качественно = точность ≥ {READ_PASS_SCORE}% и в пределах времени)</Text>
       </View>
 
+      {/* Рекомендации по скорости чтения */}
+      <Text style={s.label}>Сколько времени нужно на этот объём — по уровням</Text>
+      {paragraphs.length ? (
+        <>
+          <Text style={s.hint}>
+            Нажмите на уровень — ползунок встанет на рекомендованное для него время.
+            {bookLevelKnown ? ' Уровень этой книги: ' + bookLevel + '.' : ' Уровень книги ещё не определён, считаем B1.'}
+          </Text>
+          <View style={s.wpmGrid}>
+            {CEFR_LEVELS.map((lv) => {
+              const rec = recFor(lv);
+              const isBook = lv === bookLevel;
+              const isActive = lv === activeLevel;
+              return (
+                <Pressable
+                  key={lv}
+                  onPress={() => {
+                    setLevelChoice(lv);
+                    manualRef.current = false;
+                    setNoLimit(false);
+                    setLimitSec(rec);
+                  }}
+                  style={[s.wpmChip, isActive && s.wpmChipActive, isBook && s.wpmChipBook]}
+                  accessibilityLabel={lv + ': ' + READING_WPM[lv] + ' слов в минуту, ' + formatDurationRu(rec)}
+                >
+                  <Text style={[s.wpmLevel, isActive && s.wpmTextActive, isBook && !isActive && { color: CEFR_COLORS[lv] }]}>{lv}</Text>
+                  <Text style={[s.wpmSpeed, isActive && s.wpmTextActive]}>{READING_WPM[lv]} сл/мин</Text>
+                  <Text style={[s.wpmTime, isActive && s.wpmTextActive]}>≈ {formatDurationRu(rec)}</Text>
+                  {isBook ? (
+                    <Text style={[s.wpmBookTag, isActive && s.wpmTextActive]}>★ Рекомендуется{bookLevelKnown ? ' для этой книги' : ''}</Text>
+                  ) : null}
+                </Pressable>
+              );
+            })}
+          </View>
+        </>
+      ) : (
+        <Text style={s.muted}>Выберите абзацы — здесь появится подсчёт слов и рекомендованное время по уровням A1–C2.</Text>
+      )}
+
+      {/* Ползунок времени */}
       <Text style={s.label}>Время на прочтение этих абзацев</Text>
       <View style={s.row}>
-        {[60, 120, 180, 300].map((sec) => (
-          <Chip
-            key={sec}
-            label={sec / 60 + ' мин'}
-            active={limitSec === sec}
-            onPress={() => {
-              setMinutes(String(sec / 60));
-              setSeconds('0');
-            }}
-          />
-        ))}
+        <Text style={s.limitBig}>⏱ Лимит: {noLimit ? 'без лимита' : formatDurationRu(limitSec)}</Text>
+        {!noLimit && pace != null ? <Text style={s.muted}>≈ {pace} сл/мин</Text> : null}
+        {!noLimit && words > 0 ? (
+          <Text style={s.muted}>
+            · для {activeLevel} рекомендуется {formatDurationRu(activeRec)}
+          </Text>
+        ) : null}
+      </View>
+      <View style={[s.sliderRow, noLimit && { opacity: 0.55 }]}>
+        <TimeStepButton title="−5с" disabled={noLimit || limitSec <= MIN_LIMIT_SEC} onPress={() => setManual(limitSec - TIME_STEP_SEC)} />
+        <TimeSlider
+          value={limitSec}
+          min={MIN_LIMIT_SEC}
+          max={sliderMax}
+          step={TIME_STEP_SEC}
+          disabled={noLimit}
+          onChange={setManual}
+          accessibilityLabel="Лимит времени на прочтение"
+        />
+        <TimeStepButton title="+5с" disabled={noLimit} onPress={() => setManual(limitSec + TIME_STEP_SEC)} />
+      </View>
+      <View style={s.rowBetween}>
+        <Text style={s.muted}>{formatDurationRu(MIN_LIMIT_SEC)}</Text>
+        <Text style={s.muted}>шаг 5 сек</Text>
+        <Text style={s.muted}>{formatDurationRu(sliderMax)}</Text>
       </View>
       <View style={s.row}>
-        <TextInput style={[s.input, s.numInput]} keyboardType="numeric" value={minutes} onChangeText={(v) => setMinutes(v.replace(/\D/g, ''))} placeholderTextColor={colors.muted} />
-        <Text style={s.muted}>мин</Text>
-        <TextInput style={[s.input, s.numInput]} keyboardType="numeric" value={seconds} onChangeText={(v) => setSeconds(v.replace(/\D/g, ''))} placeholderTextColor={colors.muted} />
-        <Text style={s.muted}>сек · итого {formatClock(limitSec)}</Text>
+        <Chip
+          label={noLimit ? '☑ Без лимита' : '☐ Без лимита'}
+          active={noLimit}
+          onPress={() => {
+            if (noLimit) {
+              setNoLimit(false);
+              setLimitSec(lastNoLimitValue.current || activeRec);
+            } else {
+              lastNoLimitValue.current = limitSec;
+              manualRef.current = true;
+              setNoLimit(true);
+            }
+          }}
+        />
+        {words > 0 && !noLimit && limitSec !== activeRec ? (
+          <Button
+            small
+            kind="secondary"
+            title={'↺ Рекомендация ' + activeLevel + ': ' + formatDurationRu(activeRec)}
+            onPress={() => {
+              manualRef.current = false;
+              setLimitSec(activeRec);
+            }}
+          />
+        ) : null}
       </View>
 
       <Text style={s.label}>Кому выдать</Text>
@@ -1036,15 +1258,19 @@ export function BookHomeworkScreen({
 
   const item = (task?.items ?? []).find((x) => x.key === itemKey) ?? (task?.items ?? [])[0];
   const required = hw?.required ?? task?.goal ?? 3;
-  const limit = hw?.limitSec ?? 120;
+  // Точный лимит в секундах (0 = без лимита); у старых заданий limitSec уже хранит секунды.
+  const limit = hw ? (hw.timeLimitSec ?? hw.limitSec) : 120;
+  const timed = limit > 0;
+  const hwWords = hw ? countParagraphWords(hw.paragraphs) : 0;
+  const limitLabel = timed ? formatDurationRu(limit) : 'без лимита';
   const good = Math.max(progress.good, serverGood);
-  const overTime = elapsed > limit;
+  const overTime = timed && elapsed > limit;
   const done = good >= required;
 
   const finishAttempt = async (scores: number[]) => {
     const avg = Math.round(scores.reduce((a, b) => a + b, 0) / Math.max(1, scores.length));
     const sec = Math.round(startedAt.current != null ? baseElapsed.current + (Date.now() - startedAt.current) / 1000 : baseElapsed.current);
-    const inTime = sec <= limit;
+    const inTime = !timed || sec <= limit;
     const ok = avg >= READ_PASS_SCORE && inTime;
     const next: ReadingProgress = {
       good: progress.good + (ok ? 1 : 0),
@@ -1113,7 +1339,8 @@ export function BookHomeworkScreen({
           <Card>
             <Text style={s.cardTitle}>📖 {hw.title}</Text>
             <Text style={s.muted}>
-              Абзацы: {ranges} · время на прочтение {formatClock(limit)}
+              Абзацы: {ranges}
+                {hwWords ? ' · ' + plural(hwWords, 'слово', 'слова', 'слов') : ''} · время на прочтение {limitLabel}
             </Text>
             <Text style={[s.counter, done && { color: colors.accent }]}>
               Качественных прочтений: {Math.min(good, required)} / {required}
@@ -1121,7 +1348,7 @@ export function BookHomeworkScreen({
             </Text>
             <ProgressBar pct={Math.round((Math.min(good, required) / required) * 100)} />
             <Text style={s.hint}>
-              Качественное прочтение: прочитать все заданные абзацы вслух с точностью ≥ {READ_PASS_SCORE}% и уложиться в {formatClock(limit)}.
+              Качественное прочтение: прочитать все заданные абзацы вслух с точностью ≥ {READ_PASS_SCORE}% {timed ? 'и уложиться в ' + limitLabel : '(без лимита времени)'}.
               Попыток всего: {progress.attempts}
               {progress.bestScore ? ' · лучшая точность ' + progress.bestScore + '%' : ''}
             </Text>
@@ -1132,11 +1359,11 @@ export function BookHomeworkScreen({
           <View style={{ marginTop: 10 }}>
             <Card>
               <Text style={[s.timer, overTime && { color: colors.danger }]}>
-                ⏱ {formatClock(elapsed)} / {formatClock(limit)}
+                ⏱ {formatClock(elapsed)}{timed ? ' / ' + formatClock(limit) + ' (' + limitLabel + ')' : ' · без лимита'}
               </Text>
               {overTime ? <Text style={[s.muted, { color: colors.danger }]}>Время вышло — эта попытка не будет засчитана как качественная.</Text> : null}
               {!overTime && running && limit - elapsed <= 15 ? <Text style={[s.muted, { color: colors.warning }]}>Осталось меньше 15 секунд!</Text> : null}
-              <ProgressBar pct={Math.min(100, Math.round((elapsed / limit) * 100))} color={overTime ? colors.danger : undefined} />
+              {timed ? <ProgressBar pct={Math.min(100, Math.round((elapsed / limit) * 100))} color={overTime ? colors.danger : undefined} /> : null}
               <View style={s.row}>
                 {running ? (
                   <Button small kind="secondary" title="⏸ Пауза" onPress={pauseTimer} />
@@ -1319,5 +1546,28 @@ const makeStyles = () =>
     pageDotText: { color: colors.text, fontWeight: '700' },
     pageDotTextActive: { color: colors.onAccent },
     counter: { color: colors.text, fontSize: 20, fontWeight: '800' },
+    wpmGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },
+    wpmChip: {
+      minWidth: 104,
+      flexGrow: 1,
+      flexBasis: 104,
+      maxWidth: 180,
+      borderWidth: 1,
+      borderColor: colors.line,
+      borderRadius: 10,
+      paddingVertical: 6,
+      paddingHorizontal: 8,
+      backgroundColor: colors.cardAlt,
+      alignItems: 'center',
+    },
+    wpmChipActive: { backgroundColor: colors.accent, borderColor: colors.accent },
+    wpmChipBook: { borderColor: colors.accent, borderWidth: 2 },
+    wpmLevel: { color: colors.text, fontSize: 17, fontWeight: '800' },
+    wpmSpeed: { color: colors.muted, fontSize: 13, fontWeight: '700' },
+    wpmTime: { color: colors.text, fontSize: 14, fontWeight: '800', marginTop: 2 },
+    wpmBookTag: { color: colors.accent, fontSize: 11, fontWeight: '800', marginTop: 2, textAlign: 'center' },
+    wpmTextActive: { color: colors.onAccent },
+    limitBig: { color: colors.text, fontSize: 19, fontWeight: '800' },
+    sliderRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 6 },
     timer: { color: colors.text, fontSize: 30, fontWeight: '800', fontVariant: ['tabular-nums'] },
   });

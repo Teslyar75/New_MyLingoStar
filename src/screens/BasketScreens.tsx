@@ -13,12 +13,14 @@ import { PathScaffold } from '../components/PathScaffold';
 import { useAppState } from '../context/AppStateContext';
 import { LESSON_MARK, useBasket } from '../context/LessonBasketContext';
 import { registerItem } from '../curriculum/registry';
+import { plural } from '../curriculum/types';
 import type { PathItem } from '../curriculum/types';
 import type { BasketStackParams } from '../navigation/types';
 import { colors, useSkinStyles } from '../theme';
 import { Button, Card, Loading, Notice, ProgressBar } from '../ui/kit';
 import { decodeBookHomeworkItem, isBookHomeworkItem, loadReadingProgress } from '../books/bookStore';
-import { formatClock, formatParagraphRanges } from '../books/bookText';
+import { formatParagraphRanges } from '../books/bookText';
+import { countParagraphWords, formatDurationRu } from '../books/readingTime';
 
 export function BasketHomeScreen({ navigation }: NativeStackScreenProps<BasketStackParams, 'BasketHome'>) {
   const s = useSkinStyles(makeStyles);
@@ -215,7 +217,8 @@ export function TaskDetailScreen({ navigation, route }: NativeStackScreenProps<B
         id: it.key,
         marker: '📖',
         title: 'Чтение книги: ' + (hw?.title ?? it.label),
-        subtitle: ['абзацы ' + ranges, 'качественных прочтений ' + Math.min(good, need) + ' / ' + need, hw ? 'время ' + formatClock(hw.limitSec) : '']
+        subtitle: ['абзацы ' + ranges, 'качественных прочтений ' + Math.min(good, need) + ' / ' + need, hw && countParagraphWords(hw.paragraphs) ? plural(countParagraphWords(hw.paragraphs), 'слово', 'слова', 'слов') : '',
+          hw ? 'время ' + formatDurationRu(hw.timeLimitSec ?? hw.limitSec) : '']
           .filter(Boolean)
           .join(' · '),
         info: { status: good >= need ? 'mastered' : it.attempts > 0 || good > 0 ? 'in_progress' : 'not_started', pct: Math.min(100, Math.round((good / need) * 100)), done: good >= need ? 1 : 0, total: 1 },
