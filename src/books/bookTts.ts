@@ -24,6 +24,14 @@ const NATURAL_VOICE: Record<string, string> = {
 export const localeOf = (lang: string) =>
   ({ en: 'en-US', de: 'de-DE', fr: 'fr-FR', es: 'es-ES', it: 'it-IT', ru: 'ru-RU' }[lang.toLowerCase()] ?? 'en-US');
 
+export type PlayOptions = {
+  /**
+   * Динамическая граница: включительный номер последнего абзаца (или null — без границы).
+   * Проверяется перед каждым куском, поэтому границу можно менять прямо во время чтения.
+   */
+  getEnd?: () => number | null;
+};
+
 export const TTS_RATES = [0.75, 1.0, 1.25] as const;
 
 export function useBookTts(lang: string) {
@@ -138,7 +146,7 @@ export function useBookTts(lang: string) {
 
   /** Прочитать список абзацев по очереди. */
   const play = useCallback(
-    async (paragraphs: TtsParagraph[]) => {
+    async (paragraphs: TtsParagraph[], opts?: PlayOptions) => {
       if (!paragraphs.length) return;
       stop();
       const myRun = run.current;
@@ -148,13 +156,19 @@ export function useBookTts(lang: string) {
       } catch {
         /* ignore */
       }
+      const pastEnd = (para: TtsParagraph) => {
+        const end = opts?.getEnd?.();
+        return end != null && para.n > end;
+      };
       for (const para of paragraphs) {
         if (run.current !== myRun) return;
         await waitIfPaused();
         if (run.current !== myRun) return;
+        if (pastEnd(para)) break;
         setActive(para.n);
         for (const chunk of splitForSpeech(para.text)) {
           if (run.current !== myRun) return;
+          if (pastEnd(para)) break;
           await waitIfPaused();
           if (run.current !== myRun) return;
           if (!naturalBroken.current) {

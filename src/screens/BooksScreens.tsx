@@ -298,6 +298,15 @@ export function BookReaderScreen({
   const [highlight, setHighlight] = useState(true);
   const tts = useBookTts(lang);
 
+  // Непрерывное чтение с абзаца ¶N (необязательная граница ¶M).
+  const [listenFrom, setListenFrom] = useState<number | null>(null);
+  const [listenTo, setListenTo] = useState<number | null>(null);
+  const listenFromRef = useRef<number | null>(null);
+  const listenToRef = useRef<number | null>(null);
+  const continuousRef = useRef(false);
+  const speakingRef = useRef(false);
+  speakingRef.current = tts.speaking;
+
   // Режим преподавателя
   const [assignMode, setAssignMode] = useState(assign && isTeacher);
   const [selected, setSelected] = useState<number[]>([]);
@@ -351,14 +360,112 @@ export function BookReaderScreen({
   const safePage = total ? Math.min(page, total - 1) : 0;
   const current = pages[safePage];
 
+  const clearListen = () => {
+    continuousRef.current = false;
+    listenFromRef.current = null;
+    listenToRef.current = null;
+    setListenFrom(null);
+    setListenTo(null);
+  };
+
+  const stopAll = () => {
+    clearListen();
+    tts.stop();
+  };
+
+  /** Начать непрерывное чтение с абзаца n и до конца книги (границу можно задать позже). */
+  const startContinuous = (n: number) => {
+    const list = paragraphs.filter((x) => x.n >= n);
+    if (!list.length) return;
+    continuousRef.current = true;
+    listenFromRef.current = n;
+    listenToRef.current = null;
+    setListenFrom(n);
+    setListenTo(null);
+    void tts.play(list, { getEnd: () => listenToRef.current });
+  };
+
+  const setBoundary = (m: number | null) => {
+    listenToRef.current = m;
+    setListenTo(m);
+  };
+
+  /** Нажатие на номер ¶N вне режима ДЗ. */
+  const onParaNumber = (n: number) => {
+    const from = listenFromRef.current;
+    if (!continuousRef.current || !speakingRef.current || from == null) {
+      startContinuous(n);
+      return;
+    }
+    if (n < from) {
+      startContinuous(n);
+      return;
+    }
+    if (n === from) {
+      // Повторное нажатие на стартовый абзац снимает границу, если она совпадала со стартом.
+      if (listenToRef.current === n) setBoundary(null);
+      return;
+    }
+    if (listenToRef.current === n) {
+      setBoundary(null); // повторное нажатие на ¶M — снять границу
+      return;
+    }
+    setBoundary(n);
+    // Если чтение уже ушло дальше новой границы — останавливаемся сразу.
+    if (tts.active != null && tts.active > n) stopAll();
+  };
+
+  /** Нажатие на 🔈 у абзаца вне режима ДЗ — непрерывное чтение с этого абзаца. */
+  const onParaSpeaker = (n: number) => {
+    if (continuousRef.current && speakingRef.current && tts.active === n && listenFromRef.current === n) {
+      stopAll();
+      return;
+    }
+    startContinuous(n);
+  };
+
+  // Озвучка всегда останавливается при уходе с экрана книги (уход назад, смена вкладки, размонтирование).
+  useFocusEffect(
+    useCallback(() => {
+      return () => {
+        continuousRef.current = false;
+        tts.stop();
+      };
+    }, [tts.stop]),
+  );
+  useEffect(() => {
+    const unsub = navigation.addListener('beforeRemove', () => {
+      continuousRef.current = false;
+      tts.stop();
+    });
+    return () => {
+      unsub();
+      tts.stop();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navigation, tts.stop]);
+
   const goPage = (next: number) => {
     if (!total) return;
     const p = Math.max(0, Math.min(total - 1, next));
+    clearListen();
     tts.stop();
     setPage(p);
     saveLastPage(id, p);
     void saveBookPosition(id, p, 'reader').catch(() => undefined);
   };
+
+  // Автоперелистывание: показываем страницу, на которой сейчас звучит абзац.
+  useEffect(() => {
+    if (!continuousRef.current || !tts.speaking || tts.active == null || !pageReady) return;
+    const idx = pages.findIndex((pg) => pg.paragraphs.some((x) => x.n === tts.active));
+    if (idx >= 0 && idx !== safePage) {
+      setPage(idx);
+      saveLastPage(id, idx);
+      void saveBookPosition(id, idx, 'reader').catch(() => undefined);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tts.active, tts.speaking, pages, pageReady]);
 
   const togglePara = (n: number) =>
     setSelected((cur) => (cur.includes(n) ? cur.filter((x) => x !== n) : [...cur, n].sort((a, b) => a - b)));
@@ -377,6 +484,8 @@ export function BookReaderScreen({
   };
 
   const rootLabel = fromBasket ? (isTeacher ? 'Корзина ДЗ' : 'Задания') : 'Наборы';
+  const listenActive = listenFrom != null && tts.speaking;
+  const continuousShown = listenActive;
   const firstN = current?.paragraphs[0]?.n;
   const lastN = current?.paragraphs[current.paragraphs.length - 1]?.n;
 
@@ -404,7 +513,11 @@ export function BookReaderScreen({
       <Card>
         <View style={s.row}>
           {!tts.speaking ? (
-            <Button small title="🔊 Слушать страницу" disabled={!current} onPress={() => current && void tts.play(current.paragraphs)} />
+            <Button small title="🔊 Слушать страницу" disabled={!current} onPress={() => {
+                if (!current) return;
+                clearListen();
+                void tts.play(current.paragraphs);
+              }} />
           ) : (
             <>
               {tts.paused ? (
@@ -412,7 +525,7 @@ export function BookReaderScreen({
               ) : (
                 <Button small kind="secondary" title="⏸ Пауза" onPress={tts.pause} />
               )}
-              <Button small kind="secondary" title="⏹ Стоп" onPress={tts.stop} />
+              <Button small kind="secondary" title="⏹ Стоп" onPress={stopAll} />
             </>
           )}
           <Chip label={highlight ? '👁 Подсветка отметок: вкл' : '👁 Подсветка отметок: выкл'} active={highlight} onPress={() => setHighlight((v) => !v)} />
@@ -423,8 +536,20 @@ export function BookReaderScreen({
             <Chip key={r} label={r.toFixed(2).replace(/0$/, '') + '×'} active={tts.rate === r} onPress={() => tts.setRate(r)} />
           ))}
         </View>
+        {listenActive && listenFrom != null ? (
+          <View style={s.listenPill}>
+            <Text style={s.listenPillText}>
+              {listenTo != null ? '🔊 Диапазон: ¶' + listenFrom + ' → ¶' + listenTo : '🔊 Читаю с ¶' + listenFrom + ' до конца книги'}
+              {tts.active != null ? ' · сейчас ¶' + tts.active : ''}
+            </Text>
+            {listenTo != null ? <Button small kind="secondary" title="Сбросить границу" onPress={() => setBoundary(null)} /> : null}
+            <Button small kind="secondary" title="⏹ Стоп" onPress={stopAll} />
+          </View>
+        ) : null}
         <Text style={s.hint}>
-          Нажмите 🔈 у номера абзаца, чтобы послушать только его. Долгое удержание слова (или правый клик) — перевод.
+          {assignMode
+            ? 'В режиме ДЗ номер ¶ выбирает абзац для задания. Долгое удержание слова (или правый клик) — перевод.'
+            : 'Нажмите номер ¶ или 🔈 у абзаца — книга начнёт читаться с него и дальше, страницы будут листаться сами. Пока идёт чтение, нажмите номер другого абзаца ниже — это граница, после которой чтение остановится (повторное нажатие на неё снимает границу). Долгое удержание слова (или правый клик) — перевод.'}
         </Text>
       </Card>
 
@@ -464,23 +589,42 @@ export function BookReaderScreen({
       {current?.paragraphs.map((p) => {
         const isSel = selected.includes(p.n);
         const reading = tts.active === p.n;
+        const isStart = listenActive && listenFrom === p.n;
+        const isEnd = listenActive && listenTo === p.n;
+        const inRange =
+          listenActive && listenFrom != null && listenTo != null && p.n > listenFrom && p.n < listenTo;
         return (
-          <View key={p.n} style={[s.para, reading && s.paraReading, assignMode && isSel && s.paraSelected]}>
+          <View key={p.n} style={[s.para, inRange && s.paraInRange, reading && s.paraReading, assignMode && isSel && s.paraSelected]}>
             <View style={s.paraHead}>
               <Pressable
-                onPress={() => (assignMode ? togglePara(p.n) : undefined)}
-                style={[s.paraNum, assignMode && isSel && s.paraNumSel]}
+                onPress={() => (assignMode ? togglePara(p.n) : onParaNumber(p.n))}
+                hitSlop={6}
+                accessibilityLabel={assignMode ? 'Выбрать абзац ' + p.n : 'Слушать с абзаца ' + p.n}
+                style={[
+                  s.paraNum,
+                  assignMode && isSel && s.paraNumSel,
+                  !assignMode && (isStart || isEnd) && s.paraNumSel,
+                  !assignMode && isEnd && !isStart && s.paraNumEnd,
+                ]}
               >
-                <Text style={[s.paraNumText, assignMode && isSel && s.paraNumTextSel]}>
-                  {assignMode ? (isSel ? '☑ ' : '☐ ') : ''}¶{p.n}
+                <Text style={[s.paraNumText, assignMode && isSel && s.paraNumTextSel, !assignMode && (isStart || isEnd) && s.paraNumTextSel]}>
+                  {assignMode ? (isSel ? '☑ ' : '☐ ') : isStart ? '▶ ' : ''}¶{p.n}{!assignMode && isEnd ? ' ⏹' : ''}
                 </Text>
               </Pressable>
               <Pressable
-                onPress={() => (tts.active === p.n && tts.speaking ? tts.stop() : void tts.play([p]))}
+                onPress={() =>
+                  assignMode
+                    ? tts.active === p.n && tts.speaking
+                      ? tts.stop()
+                      : void tts.play([p])
+                    : onParaSpeaker(p.n)
+                }
                 hitSlop={8}
                 style={s.paraSpeak}
               >
-                <Text style={s.paraSpeakText}>{tts.active === p.n && tts.speaking ? '⏹' : '🔈'}</Text>
+                <Text style={s.paraSpeakText}>
+                  {tts.active === p.n && tts.speaking && (assignMode || (continuousShown && listenFrom === p.n)) ? '⏹' : '🔈'}
+                </Text>
               </Pressable>
               {reading ? <Text style={s.readingLabel}>🔊 читается…</Text> : null}
             </View>
@@ -1003,6 +1147,22 @@ const makeStyles = () =>
       marginBottom: 10,
     },
     paraReading: { borderColor: colors.accent, borderWidth: 2, backgroundColor: colors.accentSoft },
+    paraInRange: { borderColor: colors.accent },
+    paraNumEnd: { borderStyle: 'dashed' },
+    listenPill: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      gap: 8,
+      marginTop: 8,
+      paddingVertical: 6,
+      paddingHorizontal: 10,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: colors.accent,
+      backgroundColor: colors.accentSoft,
+    },
+    listenPillText: { color: colors.accent, fontWeight: '800', fontSize: 14 },
     paraSelected: { borderColor: colors.accent, borderWidth: 2 },
     paraHead: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 },
     paraNum: {
