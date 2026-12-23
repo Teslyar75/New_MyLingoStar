@@ -10,6 +10,7 @@
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
+import { getUiLanguage } from '../i18n/uiLanguageStore';
 import { isEmbedded, notifyProgress } from '../integration/hostBridge';
 import { grammarCheckPayload, type GrammarSource, type GrammarModule } from '../grammarCatalog';
 
@@ -302,6 +303,8 @@ export async function apiRequest<T>(path: string, options: ApiOptions = {}): Pro
   const token = await getToken();
   const headers: Record<string, string> = { ...(options.headers as Record<string, string> | undefined) };
   if (token) headers.Authorization = `Bearer ${token}`;
+  // переводы слов и предложений сервер отдаёт на языке интерфейса
+  headers['X-UI-Lang'] = getUiLanguage();
 
   let body: BodyInit | undefined;
   if (options.body !== undefined) {

@@ -16,6 +16,7 @@ import { LearningPath } from '../components/LearningPath';
 import type { PathNode } from '../components/LearningPath';
 import { PathScaffold } from '../components/PathScaffold';
 import { loadWordDetail } from '../curriculum/contentApi';
+import { localizeItem } from '../i18n/lazyTr';
 import { useStudyLanguage } from '../curriculum/languageStore';
 import {
   PASS_SCORE,
@@ -81,6 +82,10 @@ export function WordCardPathScreen({ navigation, route }: Props) {
       setLoading(false);
       const firstOpen = next.examples.findIndex((_, i) => exampleStatus(itemKey, i).status !== 'mastered');
       setOpen(firstOpen >= 0 ? firstOpen : null);
+      const local = await localizeItem(next);
+      if (!alive || local === next) return;
+      updateItem(itemKey, local);
+      setItem(local);
     })();
     return () => {
       alive = false;

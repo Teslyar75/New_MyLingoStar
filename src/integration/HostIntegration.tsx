@@ -5,10 +5,8 @@
 import { useEffect, useRef } from 'react';
 
 import { useAuth } from '../auth/AuthContext';
-import { clearContentCache } from '../curriculum/contentApi';
 import { isStudyLangCode, setStudyLanguage } from '../curriculum/languageStore';
-import { resetCurriculum } from '../curriculum/lessonBuilder';
-import { clearSetsCache } from '../curriculum/setsCatalog';
+import { resetContent } from '../curriculum/resetContent';
 import { useLanguage } from '../i18n/LanguageContext';
 import { isUiLangCode, setUiLanguage } from '../i18n/uiLanguageStore';
 import { useSkin } from '../theme';
@@ -47,9 +45,7 @@ function Integration() {
             void act.enterByTicket(m.callsign, m.ticket);
           }
         } else if (m.type === 'refresh') {
-          clearContentCache();
-          resetCurriculum();
-          clearSetsCache();
+          resetContent();
           sync.current?.refresh();
         }
       }),
