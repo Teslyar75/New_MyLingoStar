@@ -552,6 +552,13 @@ export const contentMark = (
   mark: WordMark,
 ) => {
   if (pluginLanguage(code)) {
+    // Встроенный модуль: у сервера Star Typing есть все три раздела и для этих языков.
+    if (usesHostSession()) {
+      return apiPost<{ ok: boolean; known: boolean; wh_state?: string }>(
+        `${languageBase(code)}/mark`,
+        { slug: word.slug || String(word.id), mark },
+      );
+    }
     // У плагинных языков пока только галочка «знаю»; списки появятся вместе с их API.
     return apiRequest<{ ok: boolean; known: boolean; wh_state?: string }>(
       `${languageBase(code)}/known`,

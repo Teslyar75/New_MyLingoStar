@@ -136,6 +136,23 @@ function scopedSetId(setId: string): string {
   return lang === 'en' ? setId : lang + ':' + setId;
 }
 
+/**
+ * Общие отметки слов из Star Typing (веб, десктоп). Приходят только встроенному
+ * модулю (src/integration/pathSync.ts); на телефоне этого раздела нет.
+ */
+export const SHARED_SET = '*';
+
+function sharedMark(key: string): SortMark | undefined {
+  return states[SHARED_SET]?.marks[key];
+}
+
+function returnedOf(setId: string): string[] {
+  const own = stateOf(setId).returned;
+  const shared = states[SHARED_SET];
+  if (!shared) return own;
+  return [...own.filter((k) => shared.marks[k] === undefined), ...shared.returned];
+}
+
 function stateOf(setId: string): SetState {
   return states[scopedSetId(setId)] ?? { marks: {}, returned: [] };
 }
@@ -152,6 +169,8 @@ export function serverDefaultMark(item: PathItem): SortMark {
 export function getSortMark(setId: string, item: PathItem): SortMark {
   const local = stateOf(setId).marks[item.key];
   if (local === 'known' || local === 'unknown' || local === '') return local;
+  const shared = sharedMark(item.key);
+  if (shared !== undefined) return shared;
   return serverDefaultMark(item);
 }
 
@@ -176,7 +195,7 @@ export function itemsForView(setId: string, items: PathItem[], view: SortView): 
     return view === 'main' ? m === '' : m === view;
   });
   if (view !== 'main') return inView;
-  const returned = stateOf(setId).returned;
+  const returned = returnedOf(setId);
   if (!returned.length) return inView;
   const pos = new Map(returned.map((k, i) => [k, i]));
   const untouched = inView.filter((it) => !pos.has(it.key));
@@ -217,6 +236,12 @@ export function applySortMark(setId: string, item: PathItem, mark: SortMark, vie
   let returned = prev.returned.filter((k) => k !== item.key);
   if (mark === '' && view !== 'main') returned = [...returned, item.key];
   states = { ...states, [scopedSetId(setId)]: { marks, returned } };
+  const shared = states[SHARED_SET];
+  if (shared && item.kind === 'word') {
+    const back = shared.returned.filter((k) => k !== item.key);
+    if (mark === '' && view !== 'main') back.push(item.key);
+    states[SHARED_SET] = { marks: { ...shared.marks, [item.key]: mark }, returned: back };
+  }
   persist();
 
   // Общий прогресс приложения (цвета дорожки во вкладке «Путь»).
