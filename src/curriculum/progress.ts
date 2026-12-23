@@ -36,6 +36,8 @@ type Store = Record<string, ItemProgress>;
 
 let store: Store = {};
 let scope = 'guest';
+/** Чьё хранилище сейчас действительно прочитано (scope меняется раньше, до чтения). */
+let loadedScope: string | null = null;
 let version = 0;
 const listeners = new Set<() => void>();
 
@@ -48,13 +50,71 @@ const storageKey = () => `mylingo.progress.${scope}`;
 
 export async function loadProgress(pilotId: number | string | null | undefined) {
   scope = pilotId ? String(pilotId) : 'guest';
+  const wanted = scope;
+  loadedScope = null;
+  let next: Store = {};
   try {
     const raw = await kvGet(storageKey());
-    store = raw ? (JSON.parse(raw) as Store) : {};
+    next = raw ? (JSON.parse(raw) as Store) : {};
   } catch {
-    store = {};
+    next = {};
   }
+  if (scope !== wanted) return; // пилота сменили, пока читали
+  store = next;
+  loadedScope = wanted;
   emit();
+}
+
+// -- обмен с общим сервером (src/integration/pathSync.ts) --------------------
+export function progressScope(): string | null {
+  return loadedScope;
+}
+
+export function exportProgress(): Record<string, ItemProgress> {
+  return store;
+}
+
+export function subscribeProgress(cb: () => void): () => void {
+  listeners.add(cb);
+  return () => {
+    listeners.delete(cb);
+  };
+}
+
+function mergeExample(a: ExampleProgress | undefined, b: ExampleProgress): ExampleProgress {
+  if (!a) return b;
+  const newer = b.at > a.at ? b : a;
+  return { ...newer, best: Math.max(a.best, b.best), attempts: Math.max(a.attempts, b.attempts) };
+}
+
+/** Слить прогресс с сервера: новее — побеждает, лучшие оценки не уменьшаются. Возвращает слитые записи. */
+export function mergeProgress(incoming: Record<string, ItemProgress>): Record<string, ItemProgress> {
+  const merged: Record<string, ItemProgress> = {};
+  let changed = false;
+  for (const [key, theirs] of Object.entries(incoming)) {
+    const mine = store[key];
+    if (!mine) {
+      merged[key] = theirs;
+    } else {
+      const examples = { ...mine.examples };
+      for (const [idx, ex] of Object.entries(theirs.examples ?? {})) {
+        examples[Number(idx)] = mergeExample(examples[Number(idx)], ex);
+      }
+      const newer = (theirs.at ?? 0) > (mine.at ?? 0) ? theirs : mine;
+      const wordBest = Math.max(mine.wordBest ?? 0, theirs.wordBest ?? 0);
+      merged[key] = { ...newer, examples };
+      if (wordBest) merged[key].wordBest = wordBest;
+    }
+    if (JSON.stringify(mine) !== JSON.stringify(merged[key])) {
+      store[key] = merged[key];
+      changed = true;
+    }
+  }
+  if (changed) {
+    persist();
+    emit();
+  }
+  return merged;
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;

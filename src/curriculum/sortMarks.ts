@@ -35,13 +35,14 @@ export const SORT_VIEW_LABELS: Record<SortView, string> = {
   unknown: 'Не знаю',
 };
 
-type SetState = {
+export type SetState = {
   marks: Record<string, SortMark>;
   /** Ключи, возвращённые в основной список, в порядке возврата. */
   returned: string[];
 };
 
 let scope = 'guest';
+let loadedScope: string | null = null;
 let states: Record<string, SetState> = {};
 let version = 0;
 let loaded = false;
@@ -56,13 +57,52 @@ const storageKey = () => `mylingo.setsort.${scope}`;
 
 export async function loadSortMarks(pilotId: number | string | null | undefined) {
   scope = pilotId ? String(pilotId) : 'guest';
+  const wanted = scope;
+  loadedScope = null;
+  let next: Record<string, SetState> = {};
   try {
     const raw = await kvGet(storageKey());
-    states = raw ? (JSON.parse(raw) as Record<string, SetState>) : {};
+    next = raw ? (JSON.parse(raw) as Record<string, SetState>) : {};
   } catch {
-    states = {};
+    next = {};
   }
+  if (scope !== wanted) return; // пилота сменили, пока читали
+  states = next;
+  loadedScope = wanted;
   loaded = true;
+  emit();
+}
+
+// -- обмен с общим сервером (src/integration/pathSync.ts) --------------------
+export function sortScope(): string | null {
+  return loadedScope;
+}
+
+export function exportSortStates(): Record<string, SetState> {
+  return states;
+}
+
+export function subscribeSortMarks(cb: () => void): () => void {
+  listeners.add(cb);
+  return () => {
+    listeners.delete(cb);
+  };
+}
+
+/** Принять отметки сервера; то, что пилот успел изменить после `sent`, не трогаем. */
+export function mergeSortStates(incoming: Record<string, SetState>, sent: Record<string, SetState>) {
+  let changed = false;
+  const next = { ...states };
+  for (const [setId, theirs] of Object.entries(incoming)) {
+    const mine = states[setId];
+    if (JSON.stringify(mine) !== JSON.stringify(sent[setId])) continue;
+    if (JSON.stringify(mine) === JSON.stringify(theirs)) continue;
+    next[setId] = theirs;
+    changed = true;
+  }
+  if (!changed) return;
+  states = next;
+  persist();
   emit();
 }
 

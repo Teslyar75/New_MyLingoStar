@@ -9,6 +9,7 @@ import { StatusBar } from 'expo-status-bar';
 import { AuthProvider, useAuth } from './src/auth/AuthContext';
 import { AppStateProvider, useAppState } from './src/context/AppStateContext';
 import { LessonBasketProvider } from './src/context/LessonBasketContext';
+import { HostIntegration } from './src/integration/HostIntegration';
 import { LanguageProvider } from './src/i18n/LanguageContext';
 import { StudyLanguageProvider } from './src/curriculum/languageStore';
 import type { BasketStackParams, FrequencyStackParams, PathStackParams, RootTabs } from './src/navigation/types';
@@ -199,6 +200,7 @@ export default function App() {
           <LanguageProvider>
             <StudyLanguageProvider>
             <AppStateProvider>
+              <HostIntegration />
               <LessonBasketProvider>
                 <Root />
               </LessonBasketProvider>
