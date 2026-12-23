@@ -11,6 +11,7 @@ import { Text } from '../i18n/T';
 
 import { STATUS_COLORS } from '../curriculum/types';
 import { colors, useSkinStyles } from '../theme';
+import { useLazyTr } from '../i18n/lazyTr';
 
 export type SwipeWordRowProps = {
   word: string;
@@ -36,7 +37,7 @@ export const SWIPE_THRESHOLD = 72;
 
 export function SwipeWordRow({
   word,
-  translation,
+  translation: rawTranslation,
   ipa,
   note,
   accent,
@@ -51,6 +52,7 @@ export function SwipeWordRow({
   fallbackLeftLabel,
 }: SwipeWordRowProps) {
   const s = useSkinStyles(makeStyles);
+  const translation = useLazyTr(rawTranslation);
   const tx = useRef(new Animated.Value(0)).current;
   const handlers = useRef({ onSwipeLeft, onSwipeRight, tx });
   handlers.current = { onSwipeLeft, onSwipeRight, tx };

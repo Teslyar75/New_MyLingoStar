@@ -25,6 +25,7 @@ import {
   setVerbMark,
 } from '../api/client';
 import type { VerbConjugation, VerbSummary, VerbTense, WordMark } from '../api/client';
+import { getUiLanguage } from '../i18n/uiLanguageStore';
 import { kvGet, kvSet } from '../storage/kv';
 import type { LevelId, PathItem } from './types';
 import { LEVELS } from './types';
@@ -32,9 +33,11 @@ import { LEVELS } from './types';
 const TIMEOUT_MS = 10000;
 const LIST_LIMIT = 200;
 const LETTERS = 'abcdefghijklmnopqrstuvwxyz'.split('');
-const LIST_CACHE_KEY = 'mylingo.verbs.list.v1';
+/** Сохранённые переводы — у каждого языка интерфейса свои; у русского ключ прежний. */
+const uiSuffix = () => (getUiLanguage() === 'ru' ? '' : '.' + getUiLanguage());
+const listCacheKey = () => 'mylingo.verbs.list.v1' + uiSuffix();
 const MARKS_CACHE_KEY = 'mylingo.verbs.marks.v1';
-const detailKey = (lemma: string) => `mylingo.verbs.detail.v1.${lemma}`;
+const detailKey = (lemma: string) => `mylingo.verbs.detail.v1.${lemma}${uiSuffix()}`;
 
 function withTimeout<T>(p: Promise<T>, ms = TIMEOUT_MS): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -104,6 +107,12 @@ export type VerbsCatalog = { verbs: VerbSummary[]; total: number; offline: boole
 
 let catalogPromise: Promise<VerbsCatalog> | null = null;
 
+/** Сменился язык интерфейса — переводы глаголов нужны на новом. */
+export function clearVerbsCache() {
+  catalogPromise = null;
+  detailCache.clear();
+}
+
 async function collectAllVerbs(): Promise<{ verbs: VerbSummary[]; total: number }> {
   const byLemma = new Map<string, VerbSummary>();
   let total = 0;
@@ -137,7 +146,7 @@ async function collectAllVerbs(): Promise<{ verbs: VerbSummary[]; total: number 
 
 async function readCachedList(): Promise<VerbSummary[] | null> {
   try {
-    const raw = await kvGet(LIST_CACHE_KEY);
+    const raw = await kvGet(listCacheKey());
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { verbs?: VerbSummary[] };
     return parsed.verbs?.length ? parsed.verbs : null;
@@ -154,7 +163,7 @@ export function loadAllVerbs(force = false): Promise<VerbsCatalog> {
       try {
         const { verbs, total } = await collectAllVerbs();
         if (!verbs.length) throw new Error('empty verbs');
-        void kvSet(LIST_CACHE_KEY, JSON.stringify({ verbs, total, at: Date.now() }));
+        void kvSet(listCacheKey(), JSON.stringify({ verbs, total, at: Date.now() }));
         return { verbs, total: total || verbs.length, offline: false };
       } catch {
         const cached = await readCachedList();

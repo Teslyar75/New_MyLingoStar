@@ -8,8 +8,11 @@ import {
   currentPilot,
   getToken,
   login as apiLogin,
+  loginByTicket,
+  logout as apiLogout,
   register as apiRegister,
   setToken,
+  usesHostSession,
 } from '../api/client';
 import type { AuthResponse, Pilot } from '../api/client';
 
@@ -21,6 +24,10 @@ type AuthValue = {
   signOut: () => Promise<void>;
   /** Сервер уже сохранил выбор: обновляем локального пилота без повторного логина. */
   updatePilot: (patch: Partial<Pilot>) => void;
+  /** Встроенный модуль: в программе сменили пилота — перечитать, кто вошёл. */
+  reloadPilot: () => Promise<void>;
+  /** Встроенный модуль на десктопе: войти тем же пилотом без повторного PIN. */
+  enterByTicket: (callsign: string, ticket: string) => Promise<void>;
 };
 
 const AuthContext = createContext<AuthValue | null>(null);
@@ -33,8 +40,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let alive = true;
     void (async () => {
       try {
-        const token = await getToken();
-        if (!token) return;
+        // Встроенный модуль входит по cookie сайта — своего токена у него нет.
+        if (!usesHostSession() && !(await getToken())) return;
         const me = await currentPilot();
         if (!alive) return;
         if (me) setPilot(me);
@@ -54,11 +61,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setPilot((current) => (current ? { ...current, ...patch } : current));
   }, []);
 
+  const reloadPilot = useCallback(async () => {
+    try {
+      setPilot(await currentPilot());
+    } catch {
+      // Сервер временно недоступен — остаёмся с прежним пилотом.
+    }
+  }, []);
+
+  const enterByTicket = useCallback(async (callsign: string, ticket: string) => {
+    try {
+      const auth = await loginByTicket(callsign, ticket);
+      await setToken(auth.token);
+      setPilot(auth);
+    } catch {
+      // Билет не принят — остаётся обычный экран входа.
+    }
+  }, []);
+
   const value = useMemo<AuthValue>(
     () => ({
       pilot,
       ready,
       updatePilot,
+      reloadPilot,
+      enterByTicket,
       signIn: async (callsign, pin) => {
         const auth: AuthResponse = await apiLogin(callsign, pin);
         await setToken(auth.token);
@@ -70,11 +97,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setPilot(auth);
       },
       signOut: async () => {
+        if (usesHostSession()) await apiLogout().catch(() => undefined);
         await clearToken();
         setPilot(null);
       },
     }),
-    [pilot, ready, updatePilot],
+    [pilot, ready, updatePilot, reloadPilot, enterByTicket],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

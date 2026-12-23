@@ -10,11 +10,16 @@
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
+import { getUiLanguage } from '../i18n/uiLanguageStore';
+import { isEmbedded, notifyProgress } from '../integration/hostBridge';
 import { grammarCheckPayload, type GrammarSource, type GrammarModule } from '../grammarCatalog';
 
 const TOKEN_KEY = 'st_token';
 const RAW_API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://10.0.2.2:8000';
 export const API_URL = RAW_API_URL.replace(/\/$/, '');
+
+/** Модуль встроен в Star Typing и открыт с того же адреса: вход общий, по cookie сайта. */
+export const usesHostSession = (): boolean => API_URL === '' && isEmbedded();
 
 export class ApiError extends Error {
   constructor(
@@ -252,11 +257,13 @@ export type VerbTense = {
 const webStorage = Platform.OS === 'web' ? globalThis.localStorage : undefined;
 
 export async function getToken(): Promise<string | null> {
+  if (usesHostSession()) return null;
   if (webStorage) return webStorage.getItem(TOKEN_KEY);
   return SecureStore.getItemAsync(TOKEN_KEY);
 }
 
 export async function setToken(token: string): Promise<void> {
+  if (usesHostSession()) return; // cookie уже поставил сервер
   if (webStorage) {
     webStorage.setItem(TOKEN_KEY, token);
     return;
@@ -296,6 +303,8 @@ export async function apiRequest<T>(path: string, options: ApiOptions = {}): Pro
   const token = await getToken();
   const headers: Record<string, string> = { ...(options.headers as Record<string, string> | undefined) };
   if (token) headers.Authorization = `Bearer ${token}`;
+  // переводы слов и предложений сервер отдаёт на языке интерфейса
+  headers['X-UI-Lang'] = getUiLanguage();
 
   let body: BodyInit | undefined;
   if (options.body !== undefined) {
@@ -320,6 +329,9 @@ export async function apiRequest<T>(path: string, options: ApiOptions = {}): Pro
     throw errorFromDetail(detail, response.status);
   }
 
+  const method = (options.method ?? 'GET').toUpperCase();
+  if (method !== 'GET' && !/^\/api\/(pilots|integration)\//.test(path)) notifyProgress();
+
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
@@ -333,6 +345,12 @@ export const login = (callsign: string, pin: string) =>
 
 export const register = (callsign: string, pin: string) =>
   apiPost<AuthResponse>('/api/pilots/register', { callsign, pin });
+
+/** Вход по одноразовому билету десктопа: PIN второй раз не спрашиваем. */
+export const loginByTicket = (callsign: string, ticket: string) =>
+  apiPost<AuthResponse>('/api/integration/desktop-ticket', { callsign, ticket });
+
+export const logout = () => apiPost<{ ok: boolean }>('/api/pilots/logout');
 
 export const currentPilot = () => apiGet<Pilot | null>('/api/pilots/me');
 
@@ -537,6 +555,13 @@ export const contentMark = (
   mark: WordMark,
 ) => {
   if (pluginLanguage(code)) {
+    // Встроенный модуль: у сервера Star Typing есть все три раздела и для этих языков.
+    if (usesHostSession()) {
+      return apiPost<{ ok: boolean; known: boolean; wh_state?: string }>(
+        `${languageBase(code)}/mark`,
+        { slug: word.slug || String(word.id), mark },
+      );
+    }
     // У плагинных языков пока только галочка «знаю»; списки появятся вместе с их API.
     return apiRequest<{ ok: boolean; known: boolean; wh_state?: string }>(
       `${languageBase(code)}/known`,
@@ -646,6 +671,7 @@ export async function asrCheck(opts: {
     try { detail = JSON.parse(text); } catch { /* raw text */ }
     throw errorFromDetail(detail, response.status);
   }
+  notifyProgress();
   return (await response.json()) as AsrResult;
 }
 

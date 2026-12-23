@@ -9,7 +9,9 @@ import { StatusBar } from 'expo-status-bar';
 import { AuthProvider, useAuth } from './src/auth/AuthContext';
 import { AppStateProvider, useAppState } from './src/context/AppStateContext';
 import { LessonBasketProvider } from './src/context/LessonBasketContext';
-import { LanguageProvider } from './src/i18n/LanguageContext';
+import { HostIntegration } from './src/integration/HostIntegration';
+import './src/curriculum/resetContent';
+import { LanguageProvider, useLanguage } from './src/i18n/LanguageContext';
 import { StudyLanguageProvider } from './src/curriculum/languageStore';
 import type { BasketStackParams, FrequencyStackParams, PathStackParams, RootTabs } from './src/navigation/types';
 import { BasketHomeScreen, TaskDetailScreen } from './src/screens/BasketScreens';
@@ -145,13 +147,19 @@ function CustomTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   );
 }
 
+/** Открытый раздел: смена темы или языка пересобирает вкладки, а место остаётся. */
+let lastTab: keyof RootTabs = 'PathTab';
+
 function MainTabs() {
+  const { interfaceLanguage } = useLanguage();
   const { skin } = useSkin();
   const { pilot } = useAuth();
   const teacher = !!(pilot?.is_teacher || pilot?.is_developer);
   return (
     <Tab.Navigator
-      key={skin.id}
+      key={skin.id + ':' + interfaceLanguage}
+      initialRouteName={lastTab}
+      screenListeners={({ route }) => ({ focus: () => { lastTab = route.name; } })}
       tabBar={(props) => <CustomTabBar {...props} />}
       screenOptions={{ headerShown: false }}
     >
@@ -199,6 +207,7 @@ export default function App() {
           <LanguageProvider>
             <StudyLanguageProvider>
             <AppStateProvider>
+              <HostIntegration />
               <LessonBasketProvider>
                 <Root />
               </LessonBasketProvider>

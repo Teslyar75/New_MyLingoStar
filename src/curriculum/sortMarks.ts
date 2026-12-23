@@ -35,13 +35,14 @@ export const SORT_VIEW_LABELS: Record<SortView, string> = {
   unknown: 'Не знаю',
 };
 
-type SetState = {
+export type SetState = {
   marks: Record<string, SortMark>;
   /** Ключи, возвращённые в основной список, в порядке возврата. */
   returned: string[];
 };
 
 let scope = 'guest';
+let loadedScope: string | null = null;
 let states: Record<string, SetState> = {};
 let version = 0;
 let loaded = false;
@@ -56,13 +57,52 @@ const storageKey = () => `mylingo.setsort.${scope}`;
 
 export async function loadSortMarks(pilotId: number | string | null | undefined) {
   scope = pilotId ? String(pilotId) : 'guest';
+  const wanted = scope;
+  loadedScope = null;
+  let next: Record<string, SetState> = {};
   try {
     const raw = await kvGet(storageKey());
-    states = raw ? (JSON.parse(raw) as Record<string, SetState>) : {};
+    next = raw ? (JSON.parse(raw) as Record<string, SetState>) : {};
   } catch {
-    states = {};
+    next = {};
   }
+  if (scope !== wanted) return; // пилота сменили, пока читали
+  states = next;
+  loadedScope = wanted;
   loaded = true;
+  emit();
+}
+
+// -- обмен с общим сервером (src/integration/pathSync.ts) --------------------
+export function sortScope(): string | null {
+  return loadedScope;
+}
+
+export function exportSortStates(): Record<string, SetState> {
+  return states;
+}
+
+export function subscribeSortMarks(cb: () => void): () => void {
+  listeners.add(cb);
+  return () => {
+    listeners.delete(cb);
+  };
+}
+
+/** Принять отметки сервера; то, что пилот успел изменить после `sent`, не трогаем. */
+export function mergeSortStates(incoming: Record<string, SetState>, sent: Record<string, SetState>) {
+  let changed = false;
+  const next = { ...states };
+  for (const [setId, theirs] of Object.entries(incoming)) {
+    const mine = states[setId];
+    if (JSON.stringify(mine) !== JSON.stringify(sent[setId])) continue;
+    if (JSON.stringify(mine) === JSON.stringify(theirs)) continue;
+    next[setId] = theirs;
+    changed = true;
+  }
+  if (!changed) return;
+  states = next;
+  persist();
   emit();
 }
 
@@ -96,6 +136,23 @@ function scopedSetId(setId: string): string {
   return lang === 'en' ? setId : lang + ':' + setId;
 }
 
+/**
+ * Общие отметки слов из Star Typing (веб, десктоп). Приходят только встроенному
+ * модулю (src/integration/pathSync.ts); на телефоне этого раздела нет.
+ */
+export const SHARED_SET = '*';
+
+function sharedMark(key: string): SortMark | undefined {
+  return states[SHARED_SET]?.marks[key];
+}
+
+function returnedOf(setId: string): string[] {
+  const own = stateOf(setId).returned;
+  const shared = states[SHARED_SET];
+  if (!shared) return own;
+  return [...own.filter((k) => shared.marks[k] === undefined), ...shared.returned];
+}
+
 function stateOf(setId: string): SetState {
   return states[scopedSetId(setId)] ?? { marks: {}, returned: [] };
 }
@@ -112,6 +169,8 @@ export function serverDefaultMark(item: PathItem): SortMark {
 export function getSortMark(setId: string, item: PathItem): SortMark {
   const local = stateOf(setId).marks[item.key];
   if (local === 'known' || local === 'unknown' || local === '') return local;
+  const shared = sharedMark(item.key);
+  if (shared !== undefined) return shared;
   return serverDefaultMark(item);
 }
 
@@ -136,7 +195,7 @@ export function itemsForView(setId: string, items: PathItem[], view: SortView): 
     return view === 'main' ? m === '' : m === view;
   });
   if (view !== 'main') return inView;
-  const returned = stateOf(setId).returned;
+  const returned = returnedOf(setId);
   if (!returned.length) return inView;
   const pos = new Map(returned.map((k, i) => [k, i]));
   const untouched = inView.filter((it) => !pos.has(it.key));
@@ -177,6 +236,12 @@ export function applySortMark(setId: string, item: PathItem, mark: SortMark, vie
   let returned = prev.returned.filter((k) => k !== item.key);
   if (mark === '' && view !== 'main') returned = [...returned, item.key];
   states = { ...states, [scopedSetId(setId)]: { marks, returned } };
+  const shared = states[SHARED_SET];
+  if (shared && item.kind === 'word') {
+    const back = shared.returned.filter((k) => k !== item.key);
+    if (mark === '' && view !== 'main') back.push(item.key);
+    states[SHARED_SET] = { marks: { ...shared.marks, [item.key]: mark }, returned: back };
+  }
   persist();
 
   // Общий прогресс приложения (цвета дорожки во вкладке «Путь»).
