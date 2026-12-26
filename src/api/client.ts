@@ -1185,7 +1185,7 @@ export const teacherTask = (taskId: number) =>
   apiGet<PracticeTask & { state: WorkState; late: boolean; student: { id: number; name: string } }>(`/api/teacher/tasks/${taskId}`);
 /** Одна работа — каждому в группе; `student_ids` пуст — всей группе. */
 export const teacherAssign = (groupId: number, body: PracticeTaskInput & { student_ids: number[] }) =>
-  apiPost<{ batch: string; tasks: number }>(`/api/teacher/groups/${groupId}/assign`, body);
+  apiPost<{ batch: string; tasks: number; kind?: WorkKind }>(`/api/teacher/groups/${groupId}/assign`, body);
 
 /** Группа глазами ученика. */
 export type MyGroup = { id: number; name: string; teacher: string; joined?: boolean };

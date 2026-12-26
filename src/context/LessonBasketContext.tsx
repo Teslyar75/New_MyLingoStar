@@ -68,6 +68,8 @@ type Ctx = {
   lessonHasHomework: (lessonId: string) => boolean;
 };
 
+const OLD_SERVER = 'Сервер ещё не умеет срезы: выдано как домашнее задание.';
+
 const BasketContext = createContext<Ctx | null>(null);
 
 const ALL_BLOCKS: Record<BlockKind, boolean> = {
@@ -273,7 +275,7 @@ export function LessonBasketProvider({ children }: { children: ReactNode }) {
       try {
         const r = await teacherAssign(draft.groupId, { ...common, student_ids: draft.studentIds });
         await refreshAssigned();
-        return { created: r.tasks, errors: [] };
+        return { created: r.tasks, errors: common.kind === 'check' && r.kind !== 'check' ? [OLD_SERVER] : [] };
       } catch (e) {
         return { created: 0, errors: [reasonOf(e)] };
       }
@@ -283,11 +285,12 @@ export function LessonBasketProvider({ children }: { children: ReactNode }) {
     const errors: string[] = [];
     for (const pid of targets) {
       try {
-        await createPracticeTask({
+        const made = await createPracticeTask({
           ...common,
           pilot_id: pid,
         });
         created += 1;
+        if (common.kind === 'check' && made.kind !== 'check' && !errors.includes(OLD_SERVER)) errors.push(OLD_SERVER);
       } catch (e) {
         errors.push(e instanceof Error ? e.message : String(e));
       }
