@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { UI_DICTIONARIES } from '../src/i18n/uiDictionaries';
-import { cleanNote, itemsByDifficulty, KIND_LABELS, nextOpen, reasonOf, reportOfTask, STATE_LABELS, studentsByNeed } from '../src/teacher/report';
+import { parseDay, cleanNote, itemsByDifficulty, KIND_LABELS, nextOpen, reasonOf, reportOfTask, STATE_LABELS, studentsByNeed } from '../src/teacher/report';
 import type { ReportStudent } from '../src/teacher/report';
 
 const row = (name: string, state: ReportStudent['state'], pct: number, result: number | null = null): ReportStudent => ({
@@ -43,10 +43,17 @@ test('следующий пункт: по кругу, книги и сделан
   assert.equal(nextOpen([], -1), -1);
 });
 
+test('срок понимается как в программе', () => {
+  const now = new Date(2026, 11, 26, 15);
+  assert.deepEqual(['', ' 31.12.2026 ', '31.12', '1.2', '5.1.27', '2026-12-31', '26.12'].map((x) => parseDay(x, now)),
+    ['', '2026-12-31', '2026-12-31', '2027-02-01', '2027-01-05', '2026-12-31', '2026-12-26']);
+  for (const bad of ['31.02.2027', 'завтра', '32.1', '1.13', '31/12']) assert.equal(parseDay(bad, now), null, bad);
+});
+
 test('метка урока в примечании не видна, причины понятны и переведены', () => {
   assert.equal(cleanNote('[MLS:A1-L1] Повтори к среде'), 'Повтори к среде');
   assert.equal(reasonOf({ code: 'bad_code', status: 404 }), 'Группы с таким кодом нет. Проверьте код.');
-  const reasons = [reasonOf({ code: 'own_group' }), reasonOf({ code: 'guest' }), reasonOf({ status: 500 }), reasonOf(new TypeError('x'))];
+  const reasons = [reasonOf({ code: 'note_required' }), reasonOf({ code: 'not_done' }), reasonOf({ code: 'own_group' }), reasonOf({ code: 'guest' }), reasonOf({ status: 500 }), reasonOf(new TypeError('x'))];
   for (const [lang, dict] of Object.entries(UI_DICTIONARIES)) {
     for (const k of [...Object.values(STATE_LABELS), ...Object.values(KIND_LABELS), ...reasons]) assert.ok(dict[k], `${lang}: ${k}`);
   }
