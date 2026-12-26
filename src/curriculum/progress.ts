@@ -8,6 +8,7 @@
 import { useSyncExternalStore } from 'react';
 
 import { kvGet, kvSet } from '../storage/kv';
+import { noteStudy } from './activity';
 import type { Lesson, LessonBlock, LevelCurriculum, NodeStatus, PathItem } from './types';
 
 export const PASS_SCORE = 80;
@@ -142,6 +143,7 @@ export function recordExampleScore(itemKey: string, index: number, score: number
     at: Date.now(),
   };
   e.at = Date.now();
+  noteStudy();
   persist();
   emit();
 }
@@ -150,6 +152,7 @@ export function recordWordScore(itemKey: string, score: number) {
   const e = entry(itemKey);
   e.wordBest = Math.max(e.wordBest ?? 0, score);
   e.at = Date.now();
+  noteStudy();
   persist();
   emit();
 }

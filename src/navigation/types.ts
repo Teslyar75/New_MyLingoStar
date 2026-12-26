@@ -14,11 +14,16 @@ export type PathStackParams = {
     itemKey: string;
     taskId?: number;
     /** Открыто из вкладки «Наборы»: хлебные крошки «Наборы › <набор>». */
-    origin?: 'sets';
+    origin?: 'sets' | 'review';
     setTitle?: string;
     setGroup?: string;
   };
   TeacherLessonBasket: undefined;
+};
+
+export type TodayStackParams = {
+  Today: undefined;
+  WordCardPath: PathStackParams['WordCardPath'];
 };
 
 export type FrequencyStackParams = {
@@ -52,6 +57,7 @@ export type BasketStackParams = {
 };
 
 export type RootTabs = {
+  TodayTab: NavigatorScreenParams<TodayStackParams> | undefined;
   PathTab: NavigatorScreenParams<PathStackParams> | undefined;
   FrequencyTab: NavigatorScreenParams<FrequencyStackParams> | undefined;
   BasketTab: NavigatorScreenParams<BasketStackParams> | undefined;

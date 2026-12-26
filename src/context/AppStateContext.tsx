@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 
 import { asrStatus } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { loadActivity } from '../curriculum/activity';
 import { pingServer } from '../curriculum/contentApi';
 import { loadProgress } from '../curriculum/progress';
 import { loadSortMarks } from '../curriculum/sortMarks';
@@ -53,6 +54,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void loadProgress(pilot?.id ?? (demo ? 'demo' : null));
     void loadSortMarks(pilot?.id ?? (demo ? 'demo' : null));
+    void loadActivity(pilot?.id ?? (demo ? 'demo' : null));
   }, [pilot?.id, demo]);
 
   const value = useMemo(
