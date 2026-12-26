@@ -2,7 +2,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 
+import { NO_MODEL } from '../api/asrLang';
 import { asrStatus } from '../api/client';
+import { useStudyLanguage } from '../curriculum/languageStore';
 import { useAuth } from '../auth/AuthContext';
 import { loadActivity } from '../curriculum/activity';
 import { pingServer } from '../curriculum/contentApi';
@@ -26,6 +28,7 @@ const AppStateContext = createContext<Ctx | null>(null);
 
 export function AppStateProvider({ children }: { children: ReactNode }) {
   const { pilot } = useAuth();
+  const studyCode = useStudyLanguage().lang.code;
   const [server, setServer] = useState<ServerState>('checking');
   const [asr, setAsr] = useState<{ ok: boolean; reason?: string | null } | null>(null);
   const [demo, setDemo] = useState(false);
@@ -37,15 +40,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setServer(ok ? 'online' : 'offline');
     if (ok) {
       try {
-        const a = await asrStatus();
-        setAsr({ ok: !!a.ok, reason: a.reason });
+        const a = await asrStatus(studyCode);
+        setAsr({ ok: !!a.ok, reason: a.reason === NO_MODEL ? 'нет модели' : a.reason });
       } catch {
         setAsr({ ok: false, reason: 'нет ответа' });
       }
     } else {
       setAsr({ ok: false, reason: 'сервер недоступен' });
     }
-  }, []);
+  }, [studyCode]);
 
   useEffect(() => {
     void checkConnection();

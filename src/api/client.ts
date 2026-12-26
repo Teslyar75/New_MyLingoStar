@@ -12,6 +12,7 @@ import { Platform } from 'react-native';
 
 import { getUiLanguage } from '../i18n/uiLanguageStore';
 import { isEmbedded, notifyProgress } from '../integration/hostBridge';
+import { canRecognize, NO_MODEL, statusFor, type AsrStatus } from './asrLang';
 import { grammarCheckPayload, type GrammarSource, type GrammarModule } from '../grammarCatalog';
 
 const TOKEN_KEY = 'st_token';
@@ -628,11 +629,7 @@ export const grammarCheck = (
   );
 
 /** Серверное распознавание речи: тот же Vosk и та же оценка, что в десктопе. */
-export type AsrStatus = {
-  ok: boolean;
-  reason?: string | null;
-  model?: string | null;
-};
+export type { AsrStatus } from './asrLang';
 
 export type AsrResult = {
   ok?: boolean;
@@ -650,7 +647,10 @@ export type AsrResult = {
   xp?: number;
 };
 
-export const asrStatus = () => apiGet<AsrStatus>('/api/english/asr/status');
+export async function asrStatus(lang = 'en'): Promise<AsrStatus> {
+  if (!canRecognize(lang)) return { ok: false, lang, reason: NO_MODEL };
+  return statusFor(lang, await apiGet<AsrStatus>('/api/english/asr/status' + (lang === 'en' ? '' : `?lang=${lang}`)));
+}
 
 export type AsrUpload = Blob | { uri: string; name: string; type: string };
 
@@ -661,6 +661,7 @@ export async function asrCheck(opts: {
   targetWord?: string;
   wordId?: number;
   soundsLike?: string[];
+  lang?: string;
 }): Promise<AsrResult> {
   const token = await getToken();
   const headers: Record<string, string> = {};
@@ -678,6 +679,7 @@ export async function asrCheck(opts: {
   form.append('mode', opts.mode);
   form.append('word_id', String(opts.wordId ?? 0));
   form.append('sounds_like', (opts.soundsLike ?? []).join(','));
+  form.append('lang', opts.lang ?? 'en');
 
   const response = await fetch(`${API_URL}/api/english/asr`, {
     method: 'POST',
