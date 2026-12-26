@@ -13,7 +13,7 @@ import { useBasket } from '../context/LessonBasketContext';
 import { setGoal, useActivity } from '../curriculum/activity';
 import { useStudyLanguage } from '../curriculum/languageStore';
 import { getLevelCurriculum } from '../curriculum/lessonBuilder';
-import { exportProgress, useProgressVersion } from '../curriculum/progress';
+import { exportProgress, progressScope, useProgressVersion } from '../curriculum/progress';
 import { getItem, registerItems } from '../curriculum/registry';
 import { dayOf, dueKeys, GOALS, lastWeek, streak } from '../curriculum/today';
 import type { PathItem } from '../curriculum/types';
@@ -46,6 +46,7 @@ export function TodayScreen({ navigation }: NativeStackScreenProps<TodayStackPar
 
   // Карточки «Пути» знают только свои ключи: слова и примеры берём из уроков, начиная с текущего уровня.
   useEffect(() => {
+    if (progressScope() === null) return;        // прогресс ещё читается: рано говорить «всё повторено»
     let alive = true;
     void (async () => {
       const keys = dueKeys(exportProgress(), lang.code);
