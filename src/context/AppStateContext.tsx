@@ -2,6 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 
+import { NO_MODEL } from '../api/asrLang';
 import { asrStatus } from '../api/client';
 import { useStudyLanguage } from '../curriculum/languageStore';
 import { useAuth } from '../auth/AuthContext';
@@ -40,7 +41,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     if (ok) {
       try {
         const a = await asrStatus(studyCode);
-        setAsr({ ok: !!a.ok, reason: a.reason === 'no-model' ? 'нет модели' : a.reason });
+        setAsr({ ok: !!a.ok, reason: a.reason === NO_MODEL ? 'нет модели' : a.reason });
       } catch {
         setAsr({ ok: false, reason: 'нет ответа' });
       }
