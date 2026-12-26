@@ -50,6 +50,8 @@ type Props = {
   reportQuality?: boolean;
   /** Колбэк для экранов с собственным счётчиком качественных повторений. */
   onResult?: (score: number) => void;
+  /** Микрофон включён, ученик начинает говорить: с этого мига идёт время чтения. */
+  onRecord?: () => void;
 };
 
 const MODES: Array<{ id: Mode; label: string }> = [
@@ -124,6 +126,7 @@ export function PronunciationCheck({
   studyLang = 'en',
   reportQuality = true,
   onResult,
+  onRecord,
 }: Props) {
   const styles = useSkinStyles(makeStyles);
   const [mode, setMode] = useState<Mode>(initialMode);
@@ -420,6 +423,7 @@ export function PronunciationCheck({
       return;
     }
     setPhase('recording');
+    onRecord?.();
     setStatus('Говорите — запись остановится сама после паузы.');
     try {
       if (Platform.OS === 'web') {

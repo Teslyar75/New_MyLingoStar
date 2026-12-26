@@ -1,5 +1,6 @@
 /**
- * Абзац книги со свайпом: влево — убрать из книги, вправо — добавить в задание.
+ * Абзац книги со свайпом: влево — убрать из книги, вправо — выбрать для чтения с проверкой
+ * (у преподавателя — и для задания).
  * Те же действия — кнопками, для мыши, клавиатуры и программ чтения с экрана.
  */
 import type { ReactNode } from 'react';
@@ -16,12 +17,11 @@ type Props = {
   n: number;
   /** Абзац убран и показан только потому, что пользователь открыл убранные. */
   hidden: boolean;
-  /** Уже в задании. */
+  /** Уже выбран. */
   picked: boolean;
   onHide: () => void;
   onRestore: () => void;
-  /** Нет — у ученика: ему заданий не выдавать. */
-  onPick?: () => void;
+  onPick: () => void;
   children: ReactNode;
 };
 
@@ -35,7 +35,7 @@ export function SwipeParagraph({ n, hidden, picked, onHide, onRestore, onPick, c
 
   const right = hidden ? onRestore : onPick;
   const { bind, transform } = useSwipe({ tx, onSwipeLeft: hidden ? undefined : onHide, onSwipeRight: right, rightStays: true });
-  const rightLabel = hidden ? 'ВЕРНУТЬ' : picked ? 'ИЗ ЗАДАНИЯ' : 'В ЗАДАНИЕ';
+  const rightLabel = hidden ? 'ВЕРНУТЬ' : picked ? 'СНЯТЬ' : 'ВЫБРАТЬ';
 
   const button = (mark: string, label: string, onPress: () => void, tone: object, text: object) => (
     <Pressable
@@ -51,11 +51,9 @@ export function SwipeParagraph({ n, hidden, picked, onHide, onRestore, onPick, c
 
   return (
     <View style={s.wrap}>
-      {right ? (
-        <Animated.View style={[s.action, s.right, { opacity: tx.interpolate({ inputRange: [0, 12], outputRange: [0, 1], extrapolate: 'clamp' }) }]}>
-          <Text style={s.rightText}>{rightLabel}</Text>
-        </Animated.View>
-      ) : null}
+      <Animated.View style={[s.action, s.right, { opacity: tx.interpolate({ inputRange: [0, 12], outputRange: [0, 1], extrapolate: 'clamp' }) }]}>
+        <Text style={s.rightText}>{rightLabel}</Text>
+      </Animated.View>
       {hidden ? null : (
         <Animated.View style={[s.action, s.left, { opacity: tx.interpolate({ inputRange: [-12, 0], outputRange: [1, 0], extrapolate: 'clamp' }) }]}>
           <Text style={s.leftText}>УБРАТЬ</Text>
@@ -65,9 +63,7 @@ export function SwipeParagraph({ n, hidden, picked, onHide, onRestore, onPick, c
         {children}
         <View style={s.buttons}>
           {hidden ? button('↩', 'Вернуть абзац', onRestore, s.btnRight, s.rightText) : null}
-          {!hidden && onPick
-            ? button(picked ? '✓' : '＋', picked ? 'Убрать из задания' : 'Добавить в задание', onPick, s.btnRight, s.rightText)
-            : null}
+          {hidden ? null : button(picked ? '✓' : '＋', picked ? 'Снять выбор' : 'Выбрать абзац', onPick, s.btnRight, s.rightText)}
           {hidden ? null : button('✕', 'Убрать абзац', onHide, s.btnLeft, s.leftText)}
         </View>
       </Animated.View>

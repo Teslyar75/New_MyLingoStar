@@ -1,3 +1,4 @@
+import type { BookHomework } from '../books/bookStore';
 import type { NavigatorScreenParams } from '@react-navigation/native';
 
 import type { BlockKind, LevelId } from '../curriculum/types';
@@ -32,6 +33,7 @@ export type FrequencyStackParams = {
   SetsFormation: undefined;
   Books: { fromBasket?: boolean } | undefined;
   BookReader: { id: number; title?: string; position?: number; assign?: boolean; fromBasket?: boolean };
+  BookCheck: { hw: BookHomework };
   FreeBooks: { fromBasket?: boolean } | undefined;
   WordCardPath: PathStackParams['WordCardPath'];
 };
@@ -43,6 +45,8 @@ export type BasketStackParams = {
   Books: { fromBasket?: boolean } | undefined;
   BookReader: { id: number; title?: string; position?: number; assign?: boolean; fromBasket?: boolean };
   BookHomework: { taskId: number; itemKey: string };
+  /** Чтение вслух с проверкой по своим абзацам, без задания. */
+  BookCheck: { hw: BookHomework };
   FreeBooks: { fromBasket?: boolean } | undefined;
   WordCardPath: PathStackParams['WordCardPath'];
 };

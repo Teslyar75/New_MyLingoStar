@@ -15,7 +15,7 @@ import { LanguageProvider, useLanguage } from './src/i18n/LanguageContext';
 import { StudyLanguageProvider } from './src/curriculum/languageStore';
 import type { BasketStackParams, FrequencyStackParams, PathStackParams, RootTabs } from './src/navigation/types';
 import { BasketHomeScreen, TaskDetailScreen } from './src/screens/BasketScreens';
-import { BookHomeworkScreen, BookReaderScreen, BooksScreen } from './src/screens/BooksScreens';
+import { BookCheckScreen, BookHomeworkScreen, BookReaderScreen, BooksScreen } from './src/screens/BooksScreens';
 import { FreeBooksScreen } from './src/screens/FreeBooksScreen';
 import {
   SetsCefrScreen,
@@ -77,6 +77,7 @@ function FrequencyNavigator() {
       <FreqStack.Screen name="SetsFormation" component={SetsFormationScreen} />
       <FreqStack.Screen name="Books" component={BooksScreen} />
       <FreqStack.Screen name="BookReader" component={BookReaderScreen} />
+      <FreqStack.Screen name="BookCheck" component={BookCheckScreen} />
       <FreqStack.Screen name="FreeBooks" component={FreeBooksScreen} />
       <FreqStack.Screen name="WordCardPath" component={WordCardPathScreen} />
     </FreqStack.Navigator>
@@ -93,6 +94,7 @@ function BasketNavigator() {
       <BasketStack.Screen name="BookReader" component={BookReaderScreen} />
       <BasketStack.Screen name="FreeBooks" component={FreeBooksScreen} />
       <BasketStack.Screen name="BookHomework" component={BookHomeworkScreen} />
+      <BasketStack.Screen name="BookCheck" component={BookCheckScreen} />
       <BasketStack.Screen name="WordCardPath" component={WordCardPathScreen} />
     </BasketStack.Navigator>
   );

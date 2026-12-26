@@ -659,6 +659,13 @@ export function BookReaderScreen({
     changeHidden(list, false);
     setUndo([]);
   };
+  const chosen = paragraphs.filter((p) => selected.includes(p.n));
+  /** Время по числу слов и уровню книги — то же, что подсказывает преподавателю панель задания. */
+  const chosenSec = recommendedSeconds(countParagraphWords(chosen), READING_WPM[cefrEst?.level ?? 'B1']);
+  const checkReading = () => {
+    stopAll();
+    nav.navigate('BookCheck', { hw: { bookId: id, title: bookTitle, lang, paragraphs: chosen, limitSec: chosenSec, timeLimitSec: chosenSec, required: 1 } });
+  };
   const above = lastHidden != null ? numbers.filter((n) => n < lastHidden) : [];
 
   const addRange = () => {
@@ -796,7 +803,7 @@ export function BookReaderScreen({
       {!loading && !paragraphs.length && !error ? <Notice text="В книге нет текста." /> : null}
       {!loading && paragraphs.length ? (
         <Text style={s.hint}>
-          {isTeacher ? 'Свайп абзаца влево — убрать лишнее, вправо — добавить в задание.' : 'Свайп абзаца влево — убрать лишнее.'}
+          Свайп абзаца влево — убрать лишнее, вправо — выбрать для чтения вслух с проверкой.
         </Text>
       ) : null}
       {hidden.size ? (
@@ -813,12 +820,13 @@ export function BookReaderScreen({
           <Button small kind="secondary" title="Вернуть все" onPress={() => { restoreParas([...hidden]); setShowHidden(false); }} />
         </View>
       ) : null}
-      {isTeacher && !assignMode && selected.length ? (
+      {!assignMode && selected.length ? (
         <View style={s.listenPill}>
           <Text style={s.listenPillText}>
-            {'В задании: ' + formatParagraphRanges(selected) + ' · ' + plural(countParagraphWords(paragraphs.filter((p) => selected.includes(p.n))), 'слово', 'слова', 'слов')}
+            {'Выбрано: ' + formatParagraphRanges(selected) + ' · ' + plural(countParagraphWords(chosen), 'слово', 'слова', 'слов') + ' · ≈ ' + formatDurationRu(chosenSec)}
           </Text>
-          <Button small title="📝 Оформить задание" onPress={() => setAssignMode(true)} />
+          <Button small title="🎤 Читать с проверкой" onPress={checkReading} />
+          {isTeacher ? <Button small kind="secondary" title="📝 Оформить задание" onPress={() => setAssignMode(true)} /> : null}
           <Button small kind="secondary" title="Сбросить" onPress={clearSelection} />
         </View>
       ) : null}
@@ -837,7 +845,7 @@ export function BookReaderScreen({
             picked={isSel}
             onHide={() => { hideParas([p.n]); setUndo([p.n]); }}
             onRestore={() => restoreParas([p.n])}
-            onPick={isTeacher ? () => togglePara(p.n) : undefined}
+            onPick={() => togglePara(p.n)}
           >
           <View style={[s.para, s.paraSwipe, inRange && s.paraInRange, reading && s.paraReading, isSel && s.paraSelected]}>
             <View style={s.paraHead}>
@@ -1217,13 +1225,25 @@ function AssignPanel({
 
 // ==================================================== ДЗ ученика: чтение ====
 
-export function BookHomeworkScreen({
+export function BookHomeworkScreen({ navigation, route }: NativeStackScreenProps<BasketStackParams, 'BookHomework'>) {
+  return <ReadingCheck nav={navigation as unknown as AnyNav} {...route.params} />;
+}
+
+/** Чтение вслух с проверкой по абзацам, которые пользователь выбрал сам. */
+export function BookCheckScreen({
   navigation,
   route,
-}: NativeStackScreenProps<BasketStackParams, 'BookHomework'>) {
+}:
+  | NativeStackScreenProps<FrequencyStackParams, 'BookCheck'>
+  | NativeStackScreenProps<BasketStackParams, 'BookCheck'>) {
+  const { hw } = route.params;
+  const key = 'self.' + hw.bookId + '.' + hw.paragraphs.map((p) => p.n).join(',');
+  return <ReadingCheck nav={navigation as unknown as AnyNav} taskId={0} itemKey={key} own={hw} />;
+}
+
+/** Точность и время чтения вслух: по заданию (`taskId`) или по своим абзацам (`own`). */
+function ReadingCheck({ nav, taskId, itemKey, own }: { nav: AnyNav; taskId: number; itemKey: string; own?: BookHomework }) {
   const s = useSkinStyles(makeStyles);
-  const nav = navigation as unknown as AnyNav;
-  const { taskId, itemKey } = route.params;
   useBookScope();
   const [task, setTask] = useState<PracticeTask | null>(null);
   const [hw, setHw] = useState<BookHomework | null>(null);
@@ -1238,6 +1258,8 @@ export function BookHomeworkScreen({
   const [running, setRunning] = useState(false);
   const startedAt = useRef<number | null>(null);
   const baseElapsed = useRef(0);
+  /** Попытка окончена: на экране её время, следующая начнёт с нуля. */
+  const finished = useRef(false);
 
   // Попытка чтения по предложениям
   const [attemptScores, setAttemptScores] = useState<number[]>([]);
@@ -1247,6 +1269,15 @@ export function BookHomeworkScreen({
 
   useEffect(() => {
     let alive = true;
+    if (own) {
+      setHw(own);
+      void loadReadingProgress(0, itemKey).then((p) => {
+        if (alive) setProgress(p);
+      });
+      return () => {
+        alive = false;
+      };
+    }
     void (async () => {
       try {
         const t = await practiceTask(taskId);
@@ -1265,7 +1296,7 @@ export function BookHomeworkScreen({
     return () => {
       alive = false;
     };
-  }, [taskId, itemKey]);
+  }, [taskId, itemKey, own]);
 
   useEffect(() => {
     if (!running) return;
@@ -1276,6 +1307,11 @@ export function BookHomeworkScreen({
   }, [running]);
 
   const startTimer = () => {
+    if (finished.current) {
+      finished.current = false;
+      baseElapsed.current = 0;
+      setElapsed(0);
+    }
     startedAt.current = Date.now();
     setRunning(true);
   };
@@ -1286,6 +1322,7 @@ export function BookHomeworkScreen({
     setElapsed(baseElapsed.current);
   };
   const resetTimer = () => {
+    finished.current = false;
     startedAt.current = null;
     baseElapsed.current = 0;
     setRunning(false);
@@ -1324,12 +1361,13 @@ export function BookHomeworkScreen({
     saveReadingProgress(taskId, item?.key ?? itemKey, next);
     setAttemptMsg(
       ok
-        ? '✅ Качественное прочтение зачтено: точность ' + avg + '%, время ' + formatClock(sec) + ' из ' + formatClock(limit) + '.'
+        ? '✅ Качественное прочтение зачтено: точность ' + avg + '%, время ' + formatClock(sec) + (timed ? ' из ' + formatClock(limit) : '') + '.'
         : !inTime
           ? '⏱ Не зачтено: время вышло (' + formatClock(sec) + ' из ' + formatClock(limit) + '), точность ' + avg + '%.'
           : '✗ Не зачтено: точность ' + avg + '%, нужно ≥ ' + READ_PASS_SCORE + '%. Попробуйте ещё раз.',
     );
     pauseTimer();
+    finished.current = true;
     // Синхронизация с заданием: качественная попытка — оценка ≥ 80, иначе фактическая точность ниже порога.
     if (item) {
       try {
@@ -1344,7 +1382,6 @@ export function BookHomeworkScreen({
   };
 
   const onSentenceResult = (score: number) => {
-    if (!running && elapsed === 0) startTimer();
     const next = [...attemptScores, Math.round(score)];
     setAttemptScores(next);
     if (next.length >= sentences.length) {
@@ -1353,6 +1390,16 @@ export function BookHomeworkScreen({
       setSentenceIdx(next.length);
     }
   };
+
+  /** Время идёт с первой записи: раньше первое предложение в него не попадало. */
+  const onRecord = () => {
+    tts.stop();
+    if (startedAt.current == null) startTimer();
+  };
+
+  /** Свои абзацы: время можно поправить до начала чтения. */
+  const setLimit = (sec: number) =>
+    setHw((old) => (old ? { ...old, limitSec: sec, timeLimitSec: sec } : old));
 
   const resetAttempt = () => {
     setAttemptScores([]);
@@ -1366,15 +1413,19 @@ export function BookHomeworkScreen({
 
   return (
     <PathScaffold
-      title="ДЗ: чтение книги"
-      crumbs={[
-        { label: 'Задания', onPress: () => nav.navigate('BasketHome') },
-        { label: task?.title ?? '…', onPress: () => nav.goBack() },
-        { label: 'Чтение' },
-      ]}
+      title={own ? 'Чтение с проверкой' : 'ДЗ: чтение книги'}
+      crumbs={
+        own
+          ? [{ label: own.title, onPress: () => nav.goBack() }, { label: 'Чтение' }]
+          : [
+              { label: 'Задания', onPress: () => nav.navigate('BasketHome') },
+              { label: task?.title ?? '…', onPress: () => nav.goBack() },
+              { label: 'Чтение' },
+            ]
+      }
       onBack={() => nav.goBack()}
     >
-      {!task && !error ? <Loading /> : null}
+      {!task && !own && !error ? <Loading /> : null}
       {error ? <Notice tone="warn" text={error} /> : null}
       {hw ? (
         <>
@@ -1414,6 +1465,13 @@ export function BookHomeworkScreen({
                 )}
                 <Button small kind="secondary" title="↺ Сброс" onPress={resetAttempt} />
               </View>
+              {own && !running && elapsed === 0 ? (
+                <View style={s.row}>
+                  <TimeStepButton title="−15с" disabled={!timed || limit <= MIN_LIMIT_SEC} onPress={() => setLimit(Math.max(MIN_LIMIT_SEC, limit - 15))} />
+                  <TimeStepButton title="+15с" disabled={!timed} onPress={() => setLimit(limit + 15)} />
+                  <Chip label="Без лимита" active={!timed} onPress={() => setLimit(timed ? 0 : own.limitSec)} />
+                </View>
+              ) : null}
               <Text style={s.hint}>Таймер запускается кнопкой «Старт» или автоматически при первой записи с микрофона.</Text>
             </Card>
           </View>
@@ -1455,7 +1513,7 @@ export function BookHomeworkScreen({
           {/* Микрофон */}
           <Text style={s.h}>🎤 Проверка чтения</Text>
           <Text style={s.hint}>
-            Нажмите «Старт» на таймере и читайте предложения по очереди в микрофон. Попытка засчитывается после последнего предложения.
+            Читайте предложения по очереди в микрофон: время идёт с первой записи. Попытка засчитывается после последнего предложения.
           </Text>
           {sentences.length ? (
             <Card>
@@ -1473,6 +1531,7 @@ export function BookHomeworkScreen({
                 studyLang={hwLang}
                 reportQuality={false}
                 onResult={onSentenceResult}
+                onRecord={onRecord}
               />
             </Card>
           ) : (
