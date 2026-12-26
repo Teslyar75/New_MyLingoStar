@@ -199,8 +199,8 @@ export function TeacherReportScreen({ navigation, route }: NativeStackScreenProp
             {!byItems ? studentsByNeed(data.students).map((x) => {
               const shown = open === 'only' || open === String(x.id);
               return (
-                <Pressable key={x.id} accessibilityRole="button" onPress={() => toggle(String(x.id))}>
-                  <Card>
+                <Card key={x.id}>
+                  <Pressable accessibilityRole="button" onPress={() => toggle(String(x.id))}>
                     <View style={s.line}>
                       <Text style={[s.h, s.grow]}>{x.name}</Text>
                       {data.kind === 'check' && x.attempts ? <Text style={s.score}>{x.result + ' %'}</Text> : null}
@@ -212,9 +212,9 @@ export function TeacherReportScreen({ navigation, route }: NativeStackScreenProp
                     </View>
                     <ProgressBar pct={x.pct} />
                     {shown ? data.items.map((i) => <CellLine key={i.key} label={i.label} cell={x.items[i.key]} report={data} />) : <Text style={s.link}>По пунктам ›</Text>}
-                    {x.state === 'done' ? <ReviewBox key={x.task_id + x.state} taskId={x.task_id} kind={data.kind} onDone={() => void refresh()} /> : null}
-                  </Card>
-                </Pressable>
+                  </Pressable>
+                  {x.state === 'done' ? <ReviewBox key={x.task_id + x.state} taskId={x.task_id} kind={data.kind} onDone={() => void refresh()} /> : null}
+                </Card>
               );
             }) : itemsByDifficulty(data.items).map((i) => (
               <Pressable key={i.key} accessibilityRole="button" onPress={() => toggle(i.key)}>
