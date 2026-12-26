@@ -28,6 +28,9 @@ export function ActivityScreen({ navigation }: NativeStackScreenProps<TodayStack
   const [picked, setPicked] = useState(today);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
 
+  /** Сегодня — у правого края: и при открытии, и когда экран повернули или сузили окно модуля. */
+  const toToday = () => scroll.current?.scrollToEnd({ animated: false });
+
   const weeks = useMemo(() => yearGrid(days, today), [days, today]);
   const studied = useMemo(() => weeks.flat().filter((d) => d && d.count > 0) as Array<{ day: string; count: number }>, [weeks]);
   const date = (day: string, options: Intl.DateTimeFormatOptions) =>
@@ -67,7 +70,7 @@ export function ActivityScreen({ navigation }: NativeStackScreenProps<TodayStack
                 <Text key={d} style={s.weekday}>{d}</Text>
               ))}
             </View>
-            <ScrollView ref={scroll} horizontal contentContainerStyle={s.weeks} onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
+            <ScrollView ref={scroll} horizontal contentContainerStyle={s.weeks} onContentSizeChange={toToday} onLayout={toToday}>
               {weeks.map((week, i) => (
                 <View key={i} style={s.week}>
                   <View style={s.monthBox}>{months[i] ? <Text style={s.month}>{months[i]}</Text> : null}</View>
