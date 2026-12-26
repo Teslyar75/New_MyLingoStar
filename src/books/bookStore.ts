@@ -99,6 +99,22 @@ export function saveLastPage(bookId: number, page: number) {
   void kvSet(pageKey(bookId), String(page));
 }
 
+/** Абзац, с которого начинается открытая страница: номера страниц меняются, когда убирают абзацы. */
+const paraKey = (bookId: number) => 'mylingo.bookpara.' + scope + '.' + bookId;
+
+export async function loadLastPara(bookId: number): Promise<number | null> {
+  try {
+    const n = Number(await kvGet(paraKey(bookId)));
+    return n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastPara(bookId: number, n: number) {
+  void kvSet(paraKey(bookId), String(n));
+}
+
 // ------------------------------------------------------- статистика книг ----
 
 export type BookStats = { paragraphs: number; pages: number };
@@ -156,15 +172,16 @@ export function encodeBookHomeworkItem(hw: BookHomework, ranges: string): Practi
     required: hw.required,
     ...(hw.lang && hw.lang !== 'en' ? { book_lang: hw.lang } : {}),
   };
-  // Тексты абзацев — кусками; сервер хранит только первые 12 ключей meta, поэтому
-  // служебные ключи идут первыми, а под куски остаётся до 6 ключей (≈9000 символов JSON).
+  // Тексты абзацев — кусками; сервер хранит только первые 12 ключей meta, поэтому служебные
+  // ключи идут первыми. Длинный текст растягивает куски: раньше хвост терялся, и ученик
+  // получал номера абзацев без текста.
   const json = JSON.stringify(hw.paragraphs.map((p) => [p.n, p.text]));
-  const CHUNK = 1500;
-  const chunks: string[] = [];
-  for (let i = 0; i < json.length; i += CHUNK) chunks.push(json.slice(i, i + CHUNK));
   const room = 12 - Object.keys(meta).length - 1;
-  meta.t_count = Math.min(chunks.length, room);
-  chunks.slice(0, room).forEach((c, i) => {
+  const size = Math.max(1500, Math.ceil(json.length / room));
+  const chunks: string[] = [];
+  for (let i = 0; i < json.length; i += size) chunks.push(json.slice(i, i + size));
+  meta.t_count = chunks.length;
+  chunks.forEach((c, i) => {
     meta['t' + i] = c;
   });
   return {
