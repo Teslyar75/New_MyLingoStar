@@ -6,7 +6,9 @@ import { TextInput } from '../ui/TextInput';
 import { Text } from '../i18n/T';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
-import { pilotRoster, teacherStudents } from '../api/client';
+import { pilotRoster, teacherGroups, teacherGroupStudents, teacherStudents } from '../api/client';
+import type { TeacherGroup } from '../api/client';
+import { KIND_LABELS } from '../teacher/report';
 import { PathScaffold } from '../components/PathScaffold';
 import { packBasket, useBasket } from '../context/LessonBasketContext';
 import type { BasketEntry } from '../context/LessonBasketContext';
@@ -27,6 +29,7 @@ export function TeacherLessonBasketScreen({ navigation }: Props) {
   const basket = useBasket();
   const d = basket.draft;
   const [students, setStudents] = useState<Array<{ id: number; name: string }>>([]);
+  const [groups, setGroups] = useState<TeacherGroup[]>([]);
   const [studentsError, setStudentsError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -39,20 +42,31 @@ export function TeacherLessonBasketScreen({ navigation }: Props) {
   const [poolLoading, setPoolLoading] = useState(false);
 
   useEffect(() => {
+    void teacherGroups().then((r) => setGroups(r.groups)).catch(() => undefined);
+  }, []);
+
+  const groupId = d?.groupId ?? null;
+  useEffect(() => {
+    let alive = true;
     void (async () => {
       try {
-        const t = await teacherStudents();
+        const t = groupId ? await teacherGroupStudents(groupId) : await teacherStudents();
+        if (!alive) return;
         setStudents((t.students ?? []).map((x) => ({ id: x.id, name: x.display_name || x.callsign })));
       } catch {
         try {
           const r = await pilotRoster();
+          if (!alive) return;
           setStudents(r.map((x) => ({ id: x.id, name: x.display_name || x.callsign })));
         } catch {
-          setStudentsError('Список учеников недоступен (нет связи или прав преподавателя). Можно выдать задание себе.');
+          if (alive) setStudentsError('Список учеников недоступен (нет связи или прав преподавателя). Можно выдать задание себе.');
         }
       }
     })();
-  }, []);
+    return () => {
+      alive = false;
+    };
+  }, [groupId]);
 
   useEffect(() => {
     let alive = true;
@@ -94,7 +108,8 @@ export function TeacherLessonBasketScreen({ navigation }: Props) {
   }
 
   const packed = packBasket(d);
-  const groups = BLOCK_ORDER.map((kind) => ({ kind, entries: d.entries.filter((e) => e.block === kind) })).filter((g) => g.entries.length);
+  const kind = d.kind ?? 'homework';
+  const blocks = BLOCK_ORDER.map((kind) => ({ kind, entries: d.entries.filter((e) => e.block === kind) })).filter((g) => g.entries.length);
 
   const submit = async () => {
     setBusy(true);
@@ -122,6 +137,15 @@ export function TeacherLessonBasketScreen({ navigation }: Props) {
       onBack={() => navigation.goBack()}
     >
       <Card>
+        <Text style={s.label}>Вид работы</Text>
+        <View style={s.chips}>
+          {(['homework', 'check'] as const).map((k) => (
+            <Chip key={k} label={KIND_LABELS[k]} active={kind === k} onPress={() => basket.update({ kind: k })} />
+          ))}
+        </View>
+        <Text style={[s.muted, { marginBottom: 8 }]}>
+          {kind === 'check' ? 'На каждый пункт один ответ, без подсказок. Итог в процентах увидите в отчёте.' : 'Ученик повторяет каждый пункт, пока не наберёт нужное число зачётов.'}
+        </Text>
         <Text style={s.label}>Название задания</Text>
         <TextInput style={s.input} value={d.title} onChangeText={(title) => basket.update({ title })} placeholderTextColor={colors.muted} />
         <Text style={s.label}>Примечание ученику</Text>
@@ -133,7 +157,7 @@ export function TeacherLessonBasketScreen({ navigation }: Props) {
           placeholderTextColor={colors.muted}
         />
         <View style={s.row}>
-          <View style={{ flex: 1 }}>
+          {kind === 'check' ? null : <View style={{ flex: 1 }}>
             <Text style={s.label}>Повторений (цель 1–20)</Text>
             <TextInput
               style={s.input}
@@ -141,7 +165,7 @@ export function TeacherLessonBasketScreen({ navigation }: Props) {
               value={String(d.goal)}
               onChangeText={(v) => basket.update({ goal: Number(v.replace(/\D/g, '')) || 1 })}
             />
-          </View>
+          </View>}
           <View style={{ flex: 1 }}>
             <Text style={s.label}>Срок (ГГГГ-ММ-ДД)</Text>
             <TextInput style={s.input} value={d.deadline} onChangeText={(deadline) => basket.update({ deadline })} placeholder={translateUi("необязательно")} placeholderTextColor={colors.muted} />
@@ -151,7 +175,13 @@ export function TeacherLessonBasketScreen({ navigation }: Props) {
 
       <Text style={s.h}>Кому выдать</Text>
       <View style={s.chips}>
-        <Chip label="Себе" active={d.studentIds.length === 0} onPress={() => basket.update({ studentIds: [] })} />
+        <Chip label="Себе" active={!groupId && d.studentIds.length === 0} onPress={() => basket.update({ studentIds: [], groupId: null })} />
+        {groups.map((g) => (
+          <Chip key={'g' + g.id} label={'👥 ' + g.name} active={groupId === g.id} onPress={() => basket.update({ studentIds: [], groupId: groupId === g.id ? null : g.id })} />
+        ))}
+      </View>
+      {groupId ? <Text style={[s.muted, { marginBottom: 6 }]}>{d.studentIds.length ? 'Получат только выбранные ученики группы.' : 'Получит вся группа, а кто вступит позже — до срока.'}</Text> : null}
+      <View style={s.chips}>
         {students.map((st) => (
           <Chip key={st.id} label={st.name} active={d.studentIds.includes(st.id)} onPress={() => toggleStudent(st.id)} />
         ))}
@@ -162,7 +192,7 @@ export function TeacherLessonBasketScreen({ navigation }: Props) {
         Состав урока · будет отправлено пунктов: {packed.items.length}
         {packed.overflow ? ` (ещё ${packed.overflow} не поместятся: лимит сервера 100)` : ''}
       </Text>
-      {groups.map((g) => {
+      {blocks.map((g) => {
         const on = d.blocks[g.kind];
         const count = g.entries.filter((e) => e.included).length;
         return (
@@ -233,7 +263,7 @@ export function TeacherLessonBasketScreen({ navigation }: Props) {
       ))}
 
       <View style={{ gap: 8, marginTop: 16 }}>
-        <Button title={busy ? 'Отправляем…' : `📤 Выдать ДЗ (${packed.items.length})`} onPress={submit} disabled={busy} />
+        <Button title={busy ? 'Отправляем…' : (kind === 'check' ? '📤 Выдать срез (' : '📤 Выдать ДЗ (') + packed.items.length + ')'} onPress={submit} disabled={busy} />
         <Button title="Очистить корзину" kind="secondary" onPress={() => basket.clear()} />
         {result ? <Notice text={result} /> : null}
         <Text style={s.muted}>

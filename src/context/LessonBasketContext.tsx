@@ -14,8 +14,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 
-import { createPracticeTask, practiceTasks, teacherTasks } from '../api/client';
+import { createPracticeTask, practiceTasks, teacherAssign, teacherTasks } from '../api/client';
 import type { PracticeItemInput, PracticeTask } from '../api/client';
+import { getStudyLangCode } from '../curriculum/languageStore';
+import { reasonOf } from '../teacher/report';
+import type { WorkKind } from '../teacher/report';
 import { useAuth } from '../auth/AuthContext';
 import type { BlockKind, Lesson, LevelId, PathItem } from '../curriculum/types';
 import { kvGet, kvSet } from '../storage/kv';
@@ -37,6 +40,11 @@ export type BasketDraft = {
   goal: number;
   deadline: string;
   studentIds: number[];
+  /** Группа-получатель: тогда studentIds — только выбранные из неё, пусто — вся группа. */
+  groupId?: number | null;
+  kind?: WorkKind;
+  /** Язык урока; у старых черновиков его нет — они английские. */
+  lang?: string;
   blocks: Record<BlockKind, boolean>;
   entries: BasketEntry[];
   updatedAt: number;
@@ -59,6 +67,8 @@ type Ctx = {
   refreshAssigned: () => Promise<void>;
   lessonHasHomework: (lessonId: string) => boolean;
 };
+
+const OLD_SERVER = 'Сервер ещё не умеет срезы: выдано как домашнее задание.';
 
 const BasketContext = createContext<Ctx | null>(null);
 
@@ -85,7 +95,11 @@ export function packBasket(draft: BasketDraft): { items: PracticeItemInput[]; sk
   for (const e of chosen) {
     const it = e.item;
     let out: PracticeItemInput | null = null;
-    if (it.kind === 'word') {
+    const lang = draft.lang ?? 'en';
+    if (it.kind === 'word' && lang !== 'en') {
+      // Другие языки сервер ищет по написанию, номера у него — английские.
+      if (it.slug) out = { type: 'word', source_id: it.slug, label: it.label, detail: it.translation ?? '' };
+    } else if (it.kind === 'word') {
       if (it.wordId) out = { type: 'word', word_id: it.wordId, label: it.label, detail: it.translation ?? '' };
       else out = { type: 'cefr', source_id: draft.level, label: it.label, detail: it.translation ?? '' };
     } else if (it.kind === 'grammar') {
@@ -185,6 +199,9 @@ export function LessonBasketProvider({ children }: { children: ReactNode }) {
         goal: 2,
         deadline: '',
         studentIds: [],
+        groupId: null,
+        kind: 'homework',
+        lang: getStudyLangCode(),
         blocks: { ...ALL_BLOCKS },
         entries,
         updatedAt: Date.now(),
@@ -244,21 +261,36 @@ export function LessonBasketProvider({ children }: { children: ReactNode }) {
     if (!items.length) return { created: 0, errors: ['В корзине нет выбранных пунктов'] };
     const prefix = `${lessonMark(draft.lessonId)} `;
     const note = (prefix + (draft.note || '') + (overflow ? ` (+${overflow} пунктов не поместилось: лимит 100)` : '')).slice(0, 400);
+    const common = {
+      title: draft.title.slice(0, 120),
+      note,
+      set_id: `lesson:${draft.lessonId}`.slice(0, 48),
+      items,
+      goal: Math.min(20, Math.max(1, draft.goal || 2)),
+      deadline: draft.deadline || '',
+      lang: draft.lang ?? 'en',
+      kind: draft.kind ?? 'homework',
+    };
+    if (draft.groupId) {
+      try {
+        const r = await teacherAssign(draft.groupId, { ...common, student_ids: draft.studentIds });
+        await refreshAssigned();
+        return { created: r.tasks, errors: common.kind === 'check' && r.kind !== 'check' ? [OLD_SERVER] : [] };
+      } catch (e) {
+        return { created: 0, errors: [reasonOf(e)] };
+      }
+    }
     const targets: Array<number | undefined> = draft.studentIds.length ? draft.studentIds : [undefined];
     let created = 0;
     const errors: string[] = [];
     for (const pid of targets) {
       try {
-        await createPracticeTask({
-          title: draft.title.slice(0, 120),
-          note,
+        const made = await createPracticeTask({
+          ...common,
           pilot_id: pid,
-          set_id: `lesson:${draft.lessonId}`.slice(0, 48),
-          items,
-          goal: Math.min(20, Math.max(1, draft.goal || 2)),
-          deadline: draft.deadline || '',
         });
         created += 1;
+        if (common.kind === 'check' && made.kind !== 'check' && !errors.includes(OLD_SERVER)) errors.push(OLD_SERVER);
       } catch (e) {
         errors.push(e instanceof Error ? e.message : String(e));
       }

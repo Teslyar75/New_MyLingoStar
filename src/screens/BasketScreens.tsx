@@ -5,8 +5,10 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../i18n/T';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
-import { practiceTask } from '../api/client';
+import { practiceAttempt, practiceTask } from '../api/client';
 import type { PracticeItem, PracticeTask } from '../api/client';
+import { languageByCode } from '../curriculum/languageStore';
+import { JoinGroupCard } from '../teacher/JoinGroupCard';
 import { useAuth } from '../auth/AuthContext';
 import { LearningPath } from '../components/LearningPath';
 import type { PathNode } from '../components/LearningPath';
@@ -144,6 +146,16 @@ export function BasketHomeScreen({ navigation }: NativeStackScreenProps<BasketSt
 
       {isTeacher ? (
         <Card>
+          <Text style={s.h}>👥 Группы и отчёты</Text>
+          <Text style={s.muted}>Кто сколько сделал: по ученикам и по каждому пункту домашнего задания или среза.</Text>
+          <Button title="📊 Открыть группы и отчёты" onPress={() => navigation.navigate('TeacherGroups')} />
+        </Card>
+      ) : pilot && !pilot.is_guest ? (
+        <JoinGroupCard onJoined={() => void load()} />
+      ) : null}
+
+      {isTeacher ? (
+        <Card>
           <Text style={s.h}>📖 Книги</Text>
           <Text style={s.muted}>Загрузите книгу, откройте её и выберите пронумерованные абзацы (¶1, ¶2…) для домашнего задания по чтению.</Text>
           <Button title="📖 Книги: задать абзацы как ДЗ" kind="secondary" onPress={() => navigation.navigate('Books', { fromBasket: true })} />
@@ -165,7 +177,7 @@ export function BasketHomeScreen({ navigation }: NativeStackScreenProps<BasketSt
               <Text style={s.text}>
                 {m ? '📘 ' : ''}
                 {t.title}
-                {m ? '  ·  урок-ДЗ' : ''}
+                {t.kind === 'check' ? '  ·  срез' : m ? '  ·  урок-ДЗ' : ''}
                 {isBook ? '  ·  📖 чтение книги' : ''}
               </Text>
               <Text style={s.muted}>
@@ -281,6 +293,12 @@ export function TaskDetailScreen({ navigation, route }: NativeStackScreenProps<B
   }, [navigation, load]);
 
   const items = task?.items ?? [];
+  const exam = task?.kind === 'check';
+  const lang = languageByCode(task?.lang);
+  const mine = !!task && task.role !== 'created';
+  /** Урок грамматики и глагол проверяются письменно: чтение названия вслух — не ответ. */
+  const written = (it: PracticeItem) => exam || it.type === 'verb' || (it.type === 'grammar' && !!it.source_id);
+  const canRun = mine && items.some((it) => !it.done && !isBookHomeworkItem(it));
   const nodes: PathNode[] = items.map((it, i) => {
     const status = it.done ? 'mastered' : it.attempts > 0 ? 'in_progress' : 'not_started';
     const p = practiceItemToPath(it);
@@ -305,13 +323,16 @@ export function TaskDetailScreen({ navigation, route }: NativeStackScreenProps<B
       id: it.key,
       marker: String(i + 1),
       title: p.label,
-      subtitle: [p.translation, `зачтено ${it.good}`].filter(Boolean).join(' · '),
-      info: { status, pct: it.done ? 100 : Math.min(99, it.good * 20), done: it.done ? 1 : 0, total: 1 },
+      subtitle: exam ? (it.attempts ? (it.last_score ?? 0) + ' %' : undefined) : [p.translation, `зачтено ${it.good}`].filter(Boolean).join(' · '),
+      info: { status: exam && it.done ? (it.passed ? 'mastered' : 'needs_review') : status, pct: it.done ? 100 : Math.min(99, it.good * 20), done: it.done ? 1 : 0, total: 1 },
       onPress: () => setOpenKey(openKey === it.key ? null : it.key),
       expanded:
-        openKey === it.key ? (
+        openKey === it.key && !(exam && (it.done || !mine)) ? (
           <View style={{ gap: 8 }}>
-            {p.kind === 'word' || p.kind === 'grammar' || p.kind === 'verb' ? (
+            {written(it) && mine ? (
+              <Button small title="✍️ Выполнить" onPress={() => navigation.navigate('TaskRun', { id, itemKey: it.key })} />
+            ) : null}
+            {!exam && (task?.lang ?? 'en') === 'en' && (p.kind === 'word' || p.kind === 'grammar' || p.kind === 'verb') ? (
 
               <Button
                 small
@@ -323,7 +344,9 @@ export function TaskDetailScreen({ navigation, route }: NativeStackScreenProps<B
                 }}
               />
             ) : null}
-            <PronunciationCheck
+            {written(it) ? null : <PronunciationCheck
+              language={lang.ttsLocale}
+              studyLang={lang.code}
               word={p.kind === 'formation' ? p.label.split('→').pop()!.trim() : p.label}
               wordId={it.word_id ?? 0}
               sentences={[]}
@@ -332,8 +355,13 @@ export function TaskDetailScreen({ navigation, route }: NativeStackScreenProps<B
               practiceItemKey={it.key}
               practiceWordId={it.word_id ?? 0}
               reportQuality={!!it.word_id}
-              onResult={() => void load()}
-            />
+              onResult={(score) => {
+                // У фразовых глаголов, словообразования и слов других языков номера нет: зачёт отправляем сами.
+                void (it.word_id || !mine ? Promise.resolve() : practiceAttempt(id, null, Math.round(score), { itemKey: it.key }))
+                  .catch(() => undefined)
+                  .then(() => load());
+              }}
+            />}
           </View>
         ) : null,
     };
@@ -360,6 +388,8 @@ export function TaskDetailScreen({ navigation, route }: NativeStackScreenProps<B
       {!task && !error ? <Loading /> : null}
       {error ? <Notice tone="warn" text={error} /> : null}
       {note ? <Notice text={note} /> : null}
+      {exam && task?.complete ? <Notice text={'Результат: ' + (task.result ?? 0) + ' %'} /> : null}
+      {canRun ? <Button title={exam ? '▶ Писать срез' : '✍️ Выполнять по порядку'} onPress={() => navigation.navigate('TaskRun', { id })} /> : null}
       <View style={{ height: 10 }} />
       <LearningPath nodes={nodes} />
     </PathScaffold>

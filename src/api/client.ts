@@ -13,6 +13,7 @@ import { Platform } from 'react-native';
 import { getUiLanguage } from '../i18n/uiLanguageStore';
 import { isEmbedded, notifyProgress } from '../integration/hostBridge';
 import { canRecognize, NO_MODEL, statusFor, type AsrStatus } from './asrLang';
+import type { WorkKind, WorkReport, WorkState } from '../teacher/report';
 import { grammarCheckPayload, type GrammarSource, type GrammarModule } from '../grammarCatalog';
 
 const TOKEN_KEY = 'st_token';
@@ -958,10 +959,21 @@ export type PracticeItem = {
   good: number;
   attempts: number;
   done: boolean;
+  /** Только в срезе: `done` там — «ответил», `passed` — «справился». */
+  passed?: boolean;
+  misses?: number;
+  last_score?: number;
+  checked?: number;
 };
 
 export type PracticeTask = {
   id: number;
+  /** Вид работы и итог среза в процентах. Старый сервер полей не присылает — тогда это домашнее задание. */
+  kind?: WorkKind;
+  result?: number | null;
+  lang?: string;
+  state?: WorkState;
+  late?: boolean;
   title: string;
   note: string;
   set_id: string;
@@ -992,6 +1004,8 @@ export type PracticeTaskInput = {
   items: PracticeItemInput[];
   goal: number;
   deadline?: string;
+  lang?: string;
+  kind?: WorkKind;
 };
 
 export type PracticeItemInput = {
@@ -1026,7 +1040,7 @@ export const practiceAttempt = (
   score: number,
   opts: PracticeAttemptOptions = {},
 ) =>
-  apiPost<{
+  apiPost<PracticeAnswer & {
     ok: boolean;
     counted: boolean;
     need: number;
@@ -1051,6 +1065,33 @@ export const practiceAttempt = (
     sentence_index: opts.sentenceIndex ?? undefined,
     score,
   });
+
+export type PracticeAnswer = {
+  counted: boolean;
+  score: number;
+  good: number;
+  goal: number;
+  attempts: number;
+  done: boolean;
+  item_key: string;
+  /** Разбор по частям: в срезе приложение его не показывает. */
+  parts?: Array<{ id: string; ok: boolean; answer: string; why: string }>;
+};
+
+export type PracticeExercise = {
+  key: string;
+  kind: 'word' | 'sentence' | 'verb' | 'lesson' | 'say';
+  label: string;
+  translation: string;
+  drills?: Array<{ id: string; type: string; q: string; options: string[] }>;
+};
+
+export const practiceExercise = (taskId: number, key: string) =>
+  apiGet<PracticeExercise>(`/api/english/practice/tasks/${taskId}/exercise?key=${encodeURIComponent(key)}`);
+
+/** Письменный ответ: верно или нет, решает сервер. */
+export const practiceAnswer = (taskId: number, itemKey: string, answers: Record<string, string>) =>
+  apiPost<PracticeAnswer>(`/api/english/practice/tasks/${taskId}/attempt`, { item_key: itemKey, answers });
 
 /** Режим преподавателя: группы, ученики и тот же банк заданий PracticeTask. */
 export type TeacherGroup = {
@@ -1127,6 +1168,30 @@ export const teacherRemoveStudent = (groupId: number, pilotId: number) =>
     `/api/teacher/groups/${groupId}/members/${pilotId}`,
     { method: 'DELETE' },
   );
+
+type GroupCell = { task_id: number; title: string; state: WorkState; pct: number; done_items: number; total_items: number };
+export type GroupTable = {
+  id: number;
+  name: string;
+  join_code: string;
+  columns: Array<{ batch: string; title: string; deadline: string; kind?: WorkKind }>;
+  students: Array<{ id: number; name: string; cells: Record<string, GroupCell>; personal: GroupCell[] }>;
+};
+
+export const teacherGroupTable = (groupId: number) => apiGet<GroupTable>(`/api/teacher/groups/${groupId}/table`);
+export const teacherNewCode = (groupId: number) => apiPost<{ join_code: string }>(`/api/teacher/groups/${groupId}/code`);
+export const teacherBatchReport = (batch: string) => apiGet<WorkReport>(`/api/teacher/batches/${encodeURIComponent(batch)}/report`);
+export const teacherTask = (taskId: number) =>
+  apiGet<PracticeTask & { state: WorkState; late: boolean; student: { id: number; name: string } }>(`/api/teacher/tasks/${taskId}`);
+/** Одна работа — каждому в группе; `student_ids` пуст — всей группе. */
+export const teacherAssign = (groupId: number, body: PracticeTaskInput & { student_ids: number[] }) =>
+  apiPost<{ batch: string; tasks: number; kind?: WorkKind }>(`/api/teacher/groups/${groupId}/assign`, body);
+
+/** Группа глазами ученика. */
+export type MyGroup = { id: number; name: string; teacher: string; joined?: boolean };
+export const myGroups = () => apiGet<{ groups: MyGroup[] }>('/api/teacher/mine');
+export const joinGroup = (code: string, agree: boolean) => apiPost<MyGroup>('/api/teacher/join', { code, agree });
+export const leaveGroup = (groupId: number) => apiPost<{ ok: boolean }>(`/api/teacher/groups/${groupId}/leave`);
 
 const teacherScope = (groupId?: number) =>
   groupId === undefined ? '' : `?group_id=${groupId}`;

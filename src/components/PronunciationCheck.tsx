@@ -50,6 +50,8 @@ type Props = {
   reportQuality?: boolean;
   /** Колбэк для экранов с собственным счётчиком качественных повторений. */
   onResult?: (score: number) => void;
+  /** Срез: ни образца, ни перевода, ни других режимов. */
+  exam?: boolean;
   /** Микрофон включён, ученик начинает говорить: с этого мига идёт время чтения. */
   onRecord?: () => void;
 };
@@ -124,6 +126,7 @@ export function PronunciationCheck({
   initialMode = 'word',
   language = 'en-US',
   studyLang = 'en',
+  exam = false,
   reportQuality = true,
   onResult,
   onRecord,
@@ -483,13 +486,13 @@ export function PronunciationCheck({
   const originalText = mode === 'audio' ? word : prompt;
   const translationText = reveal;
   const hasTranslation = mode === 'reading' || mode === 'translation' ? !!(current.ru || translation) : !!translation;
-  const reverse = reverseMode && hasTranslation;
+  const reverse = reverseMode && hasTranslation && !exam;
   const idleText = reverse ? (mode === 'audio' ? translation : translationText) : prompt;
   const heldText = reverse ? originalText : reveal;
   return (
     <View style={styles.card}>
       <Text style={styles.title}>Проверка произношения</Text>
-      <View style={styles.modes}>
+      {exam ? null : <View style={styles.modes}>
         {MODES.map((item) => (
           <Pressable
             key={item.id}
@@ -501,7 +504,7 @@ export function PronunciationCheck({
             </Text>
           </Pressable>
         ))}
-      </View>
+      </View>}
 
       {/* Фраза — на всю ширину карточки; кнопки-действия отдельной строкой ниже. */}
       <View style={styles.promptBlock}>
@@ -529,7 +532,7 @@ export function PronunciationCheck({
             </Text>
           </View>
         </View>
-        <View style={styles.promptActions}>
+        {exam ? null : <View style={styles.promptActions}>
           <Pressable
             style={[styles.revealButton, hint && styles.revealButtonActive]}
             onPressIn={startHint}
@@ -546,8 +549,8 @@ export function PronunciationCheck({
               <Text style={styles.link}>{mode === 'audio' ? '🔊 Ещё раз' : '🔊 Образец'}</Text>
             </Pressable>
           ) : null}
-        </View>
-        {hasTranslation ? (
+        </View>}
+        {hasTranslation && !exam ? (
           <Pressable
             style={styles.reverseRow}
             onPress={() => setReverseMode(!reverseMode)}

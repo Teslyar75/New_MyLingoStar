@@ -33,6 +33,8 @@ import { LevelPathScreen } from './src/screens/LevelPathScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { SetPathScreen } from './src/screens/SetPathScreen';
+import { TaskRunScreen } from './src/screens/TaskRunScreen';
+import { TeacherGroupScreen, TeacherGroupsScreen, TeacherReportScreen } from './src/screens/TeacherGroupsScreens';
 import { TeacherLessonBasketScreen } from './src/screens/TeacherLessonBasketScreen';
 import { TodayScreen } from './src/screens/TodayScreen';
 import { ActivityScreen } from './src/screens/ActivityScreen';
@@ -104,6 +106,10 @@ function BasketNavigator() {
       <BasketStack.Screen name="BasketHome" component={BasketHomeScreen} />
       <BasketStack.Screen name="TeacherLessonBasket" component={TeacherLessonBasketScreen} />
       <BasketStack.Screen name="TaskDetail" component={TaskDetailScreen} />
+      <BasketStack.Screen name="TaskRun" component={TaskRunScreen} />
+      <BasketStack.Screen name="TeacherGroups" component={TeacherGroupsScreen} />
+      <BasketStack.Screen name="TeacherGroup" component={TeacherGroupScreen} />
+      <BasketStack.Screen name="TeacherReport" component={TeacherReportScreen} />
       <BasketStack.Screen name="Books" component={BooksScreen} />
       <BasketStack.Screen name="BookReader" component={BookReaderScreen} />
       <BasketStack.Screen name="FreeBooks" component={FreeBooksScreen} />
