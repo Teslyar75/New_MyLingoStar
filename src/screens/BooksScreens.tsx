@@ -23,7 +23,6 @@ import {
   libraryBooks,
   pilotRoster,
   practiceAttempt,
-  practiceTask,
   saveBookPosition,
   teacherStudents,
   uploadBook,
@@ -38,6 +37,7 @@ import { between, pageOf, tap, toggle, visibleParagraphs } from '../books/paragr
 import { TimeSlider, TimeStepButton } from '../components/TimeSlider';
 import { PathScaffold } from '../components/PathScaffold';
 import { TextScaleStepper } from '../theme/FontScaleControls';
+import { practiceTask } from '../offline/tasks';
 import { PronunciationCheck } from '../components/PronunciationCheck';
 import {
   READ_PASS_SCORE,

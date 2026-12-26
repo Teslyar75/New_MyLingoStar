@@ -7,6 +7,9 @@ import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 
 import { useAuth } from '../auth/AuthContext';
+import { pingServer } from '../curriculum/contentApi';
+import { isOffline, RECHECK_MS, setOnline, subscribeNet } from '../offline/net';
+import { keepTasks, openTasks, sendWaiting } from '../offline/tasks';
 import { isStudyLangCode, setStudyLanguage } from '../curriculum/languageStore';
 import { resetContent } from '../curriculum/resetContent';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -103,14 +106,26 @@ function AccountSync() {
     if (pilotId === null) return;
     const sync = startPathSync(pilotId, { retry: true });
     let last = Date.now();
+    void openTasks(pilotId).then(sendWaiting).then(() => keepTasks());
+    // Связь вернулась — отправить накопленное и забрать новое.
+    const offNet = subscribeNet(() => {
+      if (isOffline()) return;
+      void sendWaiting().then(() => keepTasks());
+      sync.refresh();
+    });
+    const look = () => void pingServer().then((ok) => ok && setOnline(true));
+    const timer = setInterval(() => isOffline() && look(), RECHECK_MS);
     // Вернулись в приложение — забрать сделанное тем временем в программе или на сайте.
     const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && isOffline()) look();
       if (state !== 'active' || Date.now() - last < REFRESH_EVERY_MS) return;
       last = Date.now();
       sync.refresh();
     });
     return () => {
       sub.remove();
+      offNet();
+      clearInterval(timer);
       sync.stop();
     };
   }, [pilotId]);

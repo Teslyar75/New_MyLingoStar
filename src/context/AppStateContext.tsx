@@ -8,6 +8,8 @@ import { useStudyLanguage } from '../curriculum/languageStore';
 import { useAuth } from '../auth/AuthContext';
 import { loadActivity } from '../curriculum/activity';
 import { pingServer } from '../curriculum/contentApi';
+import { dropOldCopies } from '../offline/cache';
+import { setOnline, useOffline } from '../offline/net';
 import { loadProgress } from '../curriculum/progress';
 import { loadSortMarks } from '../curriculum/sortMarks';
 import type { LevelId } from '../curriculum/types';
@@ -38,6 +40,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setServer('checking');
     const ok = await pingServer();
     setServer(ok ? 'online' : 'offline');
+    setOnline(ok);
     if (ok) {
       try {
         const a = await asrStatus(studyCode);
@@ -50,9 +53,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     }
   }, [studyCode]);
 
+  const offline = useOffline();
   useEffect(() => {
     void checkConnection();
-  }, [checkConnection]);
+  }, [checkConnection, offline]);
+  useEffect(() => void dropOldCopies(), []);
 
   useEffect(() => {
     void loadProgress(pilot?.id ?? (demo ? 'demo' : null));

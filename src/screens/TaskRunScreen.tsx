@@ -3,9 +3,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
-import { practiceAnswer, practiceAttempt, practiceExercise, practiceTask } from '../api/client';
-import type { PracticeAnswer, PracticeExercise, PracticeTask } from '../api/client';
+import { practiceAttempt } from '../api/client';
+import type { PracticeExercise, PracticeTask } from '../api/client';
 import { isBookHomeworkItem } from '../books/bookStore';
+import { practiceAnswer, practiceExercise, practiceTask, waitingFor } from '../offline/tasks';
+import type { Kept } from '../offline/tasks';
+import { useWaiting } from '../offline/useWaiting';
 import { PathScaffold } from '../components/PathScaffold';
 import { PronunciationCheck } from '../components/PronunciationCheck';
 import { languageByCode } from '../curriculum/languageStore';
@@ -31,7 +34,7 @@ export function TaskRunScreen({ navigation, route }: NativeStackScreenProps<Bask
   const [at, setAt] = useState(-1);
   const [ex, setEx] = useState<PracticeExercise | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
-  const [result, setResult] = useState<PracticeAnswer | null>(null);
+  const [result, setResult] = useState<Kept | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [round, setRound] = useState(0);
@@ -54,6 +57,13 @@ export function TaskRunScreen({ navigation, route }: NativeStackScreenProps<Bask
     };
   }, [id, itemKey]);
 
+  // Накопленное ушло на сервер — показать настоящий итог вместо «ответы уйдут».
+  const waiting = useWaiting();
+  useEffect(() => {
+    if (waiting) return;
+    void practiceTask(id).then((t) => alive.current && setTask((cur) => (cur ? t : cur))).catch(() => undefined);
+  }, [waiting, id]);
+
   const key = item?.key;
   const loadExercise = useCallback(async () => {
     if (!key) return;
@@ -73,7 +83,7 @@ export function TaskRunScreen({ navigation, route }: NativeStackScreenProps<Bask
   const fields = !ex ? [] : ex.kind === 'lesson' ? (ex.drills ?? []).map((d) => d.id) : ex.kind === 'verb' ? ['v2', 'v3'] : ex.kind === 'say' ? [] : ['text'];
   const filled = fields.length > 0 && fields.every((f) => (values[f] ?? '').trim());
 
-  const send = async (work: () => Promise<PracticeAnswer>) => {
+  const send = async (work: () => Promise<Kept>) => {
     if (busy) return;
     setBusy(true);
     setError(null);
@@ -110,7 +120,7 @@ export function TaskRunScreen({ navigation, route }: NativeStackScreenProps<Bask
           autoCorrect={false}
           accessibilityLabel={label}
           onChangeText={(v) => setValues((old) => ({ ...old, [name]: v }))}
-          onSubmitEditing={() => { if (filled && !result) void send(() => practiceAnswer(id, key!, values)); }}
+          onSubmitEditing={() => { if (filled && !result) void send(() => practiceAnswer(task!, ex!, values)); }}
         />
         {p ? <Text style={{ color: p.ok ? colors.accent : colors.danger }}>{p.ok ? 'Верно' : 'Неверно. Правильный ответ: '}{p.ok ? '' : p.answer}</Text> : null}
       </View>
@@ -140,7 +150,7 @@ export function TaskRunScreen({ navigation, route }: NativeStackScreenProps<Bask
         {task && at < 0 ? (
           <Card>
             <Text style={s.h}>{exam ? 'Срез сдан' : 'Задание выполнено'}</Text>
-            {exam ? <Text style={s.score}>{(task.result ?? 0) + ' %'}</Text> : null}
+            {waitingFor(id) ? <Text style={s.muted}>Ответы уйдут, когда появится связь.</Text> : exam ? <Text style={s.score}>{(task.result ?? 0) + ' %'}</Text> : null}
             {task.role === 'assigned' ? <Text style={s.muted}>Учитель увидит результат в своём отчёте.</Text> : null}
             <Button title="К заданию" onPress={() => navigation.goBack()} />
           </Card>
@@ -182,14 +192,15 @@ export function TaskRunScreen({ navigation, route }: NativeStackScreenProps<Bask
               />
             ) : null}
 
-            {result && !exam ? (
-              <Text style={[s.h, { color: result.counted ? colors.accent : colors.danger }]}>{result.score + ' % · '}{'зачтено '}{Math.min(result.good, result.goal) + ' / ' + result.goal}</Text>
+            {result?.kept ? <Text style={s.text}>Ответ записан и уйдёт, когда появится связь.</Text> : null}
+            {result && !exam && !(result.kept && !result.parts?.length) ? (
+              <Text style={[s.h, { color: result.counted ? colors.accent : colors.danger }]}>{result.kept ? '' : result.score + ' % · '}{'зачтено '}{Math.min(result.good, result.goal) + ' / ' + result.goal}</Text>
             ) : null}
             {result && exam ? <Text style={s.h}>Ответ принят</Text> : null}
             {result ? (
               <Button title="Дальше" onPress={go} />
             ) : ex.kind === 'say' ? null : (
-              <Button title={busy ? 'Проверяем…' : 'Ответить'} disabled={busy || !filled} onPress={() => void send(() => practiceAnswer(id, ex.key, values))} />
+              <Button title={busy ? 'Проверяем…' : 'Ответить'} disabled={busy || !filled} onPress={() => void send(() => practiceAnswer(task!, ex, values))} />
             )}
           </Card>
         ) : null}

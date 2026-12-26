@@ -95,6 +95,8 @@ const REASONS: Record<string, string> = {
   guest: 'Гостю нельзя вступить в группу: сначала создайте аккаунт.',
   no_students: 'В группе пока нет учеников.',
   no_items: 'В корзине нет выбранных пунктов',
+  note_required: 'Напишите, что исправить.',
+  not_done: 'Работа ещё не сдана: возвращать нечего.',
 };
 /** Понятная причина вместо кода сервера. */
 export function reasonOf(e: unknown): string {
@@ -102,4 +104,21 @@ export function reasonOf(e: unknown): string {
   if (code && REASONS[code]) return REASONS[code];
   if ((e as { status?: number } | null)?.status) return 'Сервер не принял запрос. Попробуйте ещё раз.';
   return 'Нет связи с сервером. Попробуйте ещё раз.';
+}
+
+/** «31.12.2026», «31.12» или «2026-12-31» → ISO; пусто — «»; не дата — null. «31.12» без года — ближайшее будущее. */
+export function parseDay(text: string, now = new Date()): string | null {
+  const value = text.trim().replace(/\.$/, '');
+  if (!value) return '';
+  const iso = /^(\d{4})-(\d\d?)-(\d\d?)$/.exec(value);
+  const own = /^(\d\d?)\.(\d\d?)(?:\.(\d{4}|\d\d))?$/.exec(value);
+  if (!iso && !own) return null;
+  const [d, m] = iso ? [Number(iso[3]), Number(iso[2])] : [Number(own![1]), Number(own![2])];
+  const given = iso ? iso[1] : own![3];
+  let y = given ? Number(given) + (given.length === 2 ? 2000 : 0) : now.getFullYear();
+  const at = () => new Date(y, m - 1, d, 12);
+  if (!given && at() < new Date(now.getFullYear(), now.getMonth(), now.getDate())) y += 1;
+  const date = at();
+  if (date.getMonth() !== m - 1 || date.getDate() !== d) return null;
+  return [y, String(m).padStart(2, '0'), String(d).padStart(2, '0')].join('-');
 }

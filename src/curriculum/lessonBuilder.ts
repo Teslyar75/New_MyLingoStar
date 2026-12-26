@@ -297,6 +297,9 @@ export function getLevelCurriculum(
       return { curriculum: buildLevel({ ...src, verbs }), offline: src.offline };
     });
     built.set(cacheKey, p);
+    void p.then((d) => {
+      if (d.offline && built.get(cacheKey) === p) built.delete(cacheKey);
+    });
   }
   return p;
 }

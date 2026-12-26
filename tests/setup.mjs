@@ -8,6 +8,7 @@ const STUBS = [
   [/^react-native$/, 'react-native'],
   [/\/api\/client$/, 'client'],
   [/\/storage\/kv$/, 'kv'],
+  [/^\.\/db$/, 'offlineDb'],
   [/\/languageStore$/, 'languageStore'],
   [/\/verbsApi$/, 'verbsApi'],
 ];

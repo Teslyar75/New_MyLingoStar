@@ -14,7 +14,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 
-import { createPracticeTask, practiceTasks, teacherAssign, teacherTasks } from '../api/client';
+import { practiceTasks } from '../offline/tasks';
+import { createPracticeTask, teacherAssign, teacherTasks } from '../api/client';
 import type { PracticeItemInput, PracticeTask } from '../api/client';
 import { getStudyLangCode } from '../curriculum/languageStore';
 import { reasonOf } from '../teacher/report';
