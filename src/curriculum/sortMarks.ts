@@ -137,8 +137,8 @@ function scopedSetId(setId: string): string {
 }
 
 /**
- * Общие отметки слов из Star Typing (веб, десктоп). Приходят только встроенному
- * модулю (src/integration/pathSync.ts); на телефоне этого раздела нет.
+ * Общие отметки слов из Star Typing (веб, десктоп). Приходят вошедшему пилоту
+ * (src/integration/pathSync.ts); у гостя и в демо этого раздела нет.
  */
 export const SHARED_SET = '*';
 

@@ -1,8 +1,10 @@
 /**
  * Невидимый узел: держит вход, тему, язык интерфейса и прогресс модуля в согласии
- * с программой, в которую он встроен. Вне Star Typing ничего не делает.
+ * с программой, в которую он встроен. В отдельном приложении — только обмен прогрессом
+ * вошедшего пилота с сервером: тема и язык там свои.
  */
 import { useEffect, useRef } from 'react';
+import { AppState } from 'react-native';
 
 import { useAuth } from '../auth/AuthContext';
 import { isStudyLangCode, setStudyLanguage } from '../curriculum/languageStore';
@@ -90,6 +92,31 @@ function Integration() {
   return null;
 }
 
+/** Не чаще раза в 20 секунд: столько же ждёт сайт, когда возвращаются в окно модуля. */
+const REFRESH_EVERY_MS = 20_000;
+
+/** Отдельное приложение (телефон, вкладка браузера): прогресс вошедшего пилота общий с сервером. */
+function AccountSync() {
+  const { pilot, ready } = useAuth();
+  const pilotId = ready && pilot && !pilot.is_guest ? pilot.id : null;
+  useEffect(() => {
+    if (pilotId === null) return;
+    const sync = startPathSync(pilotId, { retry: true });
+    let last = Date.now();
+    // Вернулись в приложение — забрать сделанное тем временем в программе или на сайте.
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active' || Date.now() - last < REFRESH_EVERY_MS) return;
+      last = Date.now();
+      sync.refresh();
+    });
+    return () => {
+      sub.remove();
+      sync.stop();
+    };
+  }, [pilotId]);
+  return null;
+}
+
 export function HostIntegration() {
-  return isEmbedded() ? <Integration /> : null;
+  return isEmbedded() ? <Integration /> : <AccountSync />;
 }

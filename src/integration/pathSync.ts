@@ -1,12 +1,12 @@
 /**
- * Прогресс «Пути» и отметки «Знаю / Не знаю» — общие для веб-версии и десктопа.
+ * Прогресс «Пути» и отметки «Знаю / Не знаю» — общие для телефона, веб-версии и десктопа.
  *
  * Локальное хранилище остаётся главным для экранов; здесь только обмен с
  * POST /api/integration/path. Сервер сливает, а не заменяет: по каждой карточке
  * побеждает более новая запись, лучшие оценки не уменьшаются.
- * Работает только во встроенном модуле.
+ * Работает во встроенном модуле и в отдельном приложении; гость и демо не участвуют.
  */
-import { apiPost } from '../api/client';
+import { ApiError, apiPost } from '../api/client';
 import {
   exportProgress,
   mergeProgress,
@@ -45,8 +45,19 @@ function changedMarks(now: Marks, base: Marks): Marks {
   return out;
 }
 
-/** Запустить обмен для пилота; возвращает { refresh, stop }. */
-export function startPathSync(pilotId: number | string) {
+/** Паузы между повторами, когда сервер не ответил: приложение на телефоне часто без сети. */
+const RETRY_MS = [15_000, 60_000, 300_000];
+
+/** Есть ли смысл повторять: нет связи или сбой сервера — да, отказ (вход, старая версия, объём) — нет. */
+export function worthRetry(error: unknown): boolean {
+  return !(error instanceof ApiError) || error.status === 0 || error.status === 429 || error.status >= 500;
+}
+
+/**
+ * Запустить обмен для пилота; возвращает { refresh, stop }.
+ * `retry` — повторять самому после обрыва связи, не дожидаясь следующего занятия.
+ */
+export function startPathSync(pilotId: number | string, { retry = false }: { retry?: boolean } = {}) {
   const id = String(pilotId);
   const baseKey = `mylingo.pathsync.${id}`;
   let stopped = false;
@@ -55,6 +66,8 @@ export function startPathSync(pilotId: number | string) {
   let wantFull = true;
   let base: Marks | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let failures = 0;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
   const sent = new Map<string, string>();
 
   const mine = () => progressScope() === id && sortScope() === id;
@@ -84,6 +97,7 @@ export function startPathSync(pilotId: number | string) {
       if (!full && !Object.keys(progress).length && !Object.keys(marks).length) return;
       const fingerprints = Object.entries(progress).map(([k, v]) => [k, JSON.stringify(v)] as const);
       const reply = await apiPost<Reply>('/api/integration/path', { progress, marks, full });
+      failures = 0;
       if (stopped || !mine()) return;
       wantFull = wantFull && !full;
       for (const [k, v] of fingerprints) sent.set(k, v);
@@ -96,8 +110,13 @@ export function startPathSync(pilotId: number | string) {
       }
       await kvSet(baseKey, JSON.stringify(base));
       if (fingerprints.length) postToHost('path');
-    } catch {
+    } catch (error) {
       // Нет сети или сервер старой версии: локальный прогресс цел, повторим при следующем изменении.
+      if (retry && !stopped && worthRetry(error)) {
+        if (retryTimer) clearTimeout(retryTimer);
+        retryTimer = setTimeout(() => schedule(0), RETRY_MS[Math.min(failures, RETRY_MS.length - 1)]);
+        failures += 1;
+      }
     } finally {
       busy = false;
       if (again) {
@@ -128,6 +147,7 @@ export function startPathSync(pilotId: number | string) {
     stop: () => {
       stopped = true;
       if (timer) clearTimeout(timer);
+      if (retryTimer) clearTimeout(retryTimer);
       offProgress();
       offMarks();
     },
