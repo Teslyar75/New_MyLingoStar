@@ -10,6 +10,7 @@ import { useAuth } from '../auth/AuthContext';
 import { useAppState } from '../context/AppStateContext';
 import { colors, gap, shape, type as font, useSkinStyles } from '../theme';
 import { Button } from '../ui/kit';
+import { cleanCity } from '../courses/maps';
 import { UiLanguagePill } from '../components/UiLanguagePicker';
 
 function messageFor(error: unknown): string {
@@ -28,9 +29,20 @@ export function LoginScreen() {
   const { setDemo, server } = useAppState();
   const [callsign, setCallsign] = useState('George Orwell');
   const [pin, setPin] = useState('1984');
+  const [city, setCity] = useState('');
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  /** Новый аккаунт — со своими данными, а не с подставленными для входа. */
+  const switchMode = () => {
+    if (mode === 'login') {
+      setCallsign('');
+      setPin('');
+    }
+    setError(null);
+    setMode(mode === 'login' ? 'register' : 'login');
+  };
 
   const submit = async () => {
     if (!callsign.trim() || busy) return;
@@ -38,7 +50,7 @@ export function LoginScreen() {
     setError(null);
     try {
       if (mode === 'login') await signIn(callsign.trim(), pin);
-      else await signUp(callsign.trim(), pin);
+      else await signUp(callsign.trim(), pin, cleanCity(city));
       setDemo(false);
     } catch (e) {
       setError(messageFor(e));
@@ -65,9 +77,16 @@ export function LoginScreen() {
           <TextInput style={s.input} value={callsign} onChangeText={setCallsign} autoCapitalize="none" autoCorrect={false} placeholderTextColor={colors.muted} />
           <Text style={s.label}>PIN</Text>
           <TextInput style={s.input} value={pin} onChangeText={setPin} secureTextEntry keyboardType="numeric" placeholderTextColor={colors.muted} />
+          {mode === 'register' ? (
+            <>
+              <Text style={s.label}>Город (по желанию)</Text>
+              <TextInput style={s.input} value={city} onChangeText={setCity} maxLength={80} placeholderTextColor={colors.muted} />
+              <Text style={s.label}>Нужен, чтобы искать языковые курсы рядом. Город видите только вы.</Text>
+            </>
+          ) : null}
           {error ? <Text style={s.error}>{error}</Text> : null}
           <Button title={busy ? 'Подождите…' : mode === 'login' ? 'Войти' : 'Создать аккаунт'} onPress={submit} disabled={busy} />
-          <Pressable onPress={() => setMode(mode === 'login' ? 'register' : 'login')}>
+          <Pressable onPress={switchMode}>
             <Text style={s.switch}>{mode === 'login' ? 'Нет аккаунта? Зарегистрироваться' : 'Уже есть аккаунт? Войти'}</Text>
           </Pressable>
         </View>
