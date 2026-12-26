@@ -1546,7 +1546,7 @@ function ReadingCheck({ nav, taskId, itemKey, own }: { nav: AnyNav; taskId: numb
                   .slice()
                   .reverse()
                   .slice(0, 6)
-                  .map((h) => (h.ok ? '✅ ' : '✗ ') + h.score + '% · ' + formatClock(h.sec))
+                  .map((h) => (h.ok ? '✅ ' : '✗ ') + h.score + '% · ' + formatClock(h.sec) + (impliedWpm(hwWords, h.sec) ? ' · ' + impliedWpm(hwWords, h.sec) + ' сл/мин' : ''))
                   .join('  |  ')}
               </Text>
             </View>
