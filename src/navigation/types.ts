@@ -48,6 +48,12 @@ export type BasketStackParams = {
   BasketHome: undefined;
   TeacherLessonBasket: undefined;
   TaskDetail: { id: number };
+  /** Выполнение по пунктам; `itemKey` — начать с этого. */
+  TaskRun: { id: number; itemKey?: string };
+  TeacherGroups: undefined;
+  TeacherGroup: { id: number };
+  /** Работа всей группы или личное задание одного ученика. */
+  TeacherReport: { batch?: string; taskId?: number };
   Books: { fromBasket?: boolean } | undefined;
   BookReader: { id: number; title?: string; position?: number; assign?: boolean; fromBasket?: boolean };
   BookHomework: { taskId: number; itemKey: string };
