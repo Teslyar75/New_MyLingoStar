@@ -10,6 +10,8 @@ import type { PathNode } from '../components/LearningPath';
 import { PathScaffold } from '../components/PathScaffold';
 import { useAppState } from '../context/AppStateContext';
 import { useBasket } from '../context/LessonBasketContext';
+import { getStudyLangCode } from '../curriculum/languageStore';
+import { keepLesson } from '../offline/download';
 import { getLevelCurriculum } from '../curriculum/lessonBuilder';
 import { blockStatus, lessonStatus, useProgressVersion } from '../curriculum/progress';
 import { BLOCK_ICONS, plural } from '../curriculum/types';
@@ -35,7 +37,9 @@ export function LessonPathScreen({ navigation, route }: Props) {
     let alive = true;
     void getLevelCurriculum(level).then((d) => {
       if (!alive) return;
-      setLesson(d.curriculum.lessons.find((l) => l.id === lessonId) ?? null);
+      const found = d.curriculum.lessons.find((l) => l.id === lessonId) ?? null;
+      setLesson(found);
+      if (found && !d.offline) void keepLesson(found, getStudyLangCode());
       setOffline(d.offline);
       setLoading(false);
     });

@@ -13,11 +13,11 @@
 import {
   deletePracticeTask,
   libraryBooks,
-  practiceTasks,
   teacherTasks,
   updatePracticeTask,
 } from '../api/client';
 import type { PracticeItem, PracticeItemInput, PracticeTask } from '../api/client';
+import { practiceTasks } from '../offline/tasks';
 import { kvGet, kvSet } from '../storage/kv';
 import { decodeBookHomeworkItem, isBookHomeworkItem } from './bookStore';
 

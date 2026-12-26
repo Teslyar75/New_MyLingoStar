@@ -4,6 +4,8 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../i18n/T';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useOffline } from '../offline/net';
+import { useWaiting } from '../offline/useWaiting';
 import { colors, useSkinStyles } from '../theme';
 import { Notice } from '../ui/kit';
 
@@ -33,6 +35,8 @@ export function PathScaffold({
   children: ReactNode;
 }) {
   const s = useSkinStyles(makeStyles);
+  const noNet = useOffline();
+  const waiting = useWaiting();
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
       <View style={s.header}>
@@ -84,6 +88,10 @@ export function PathScaffold({
                 ) : undefined
               }
             />
+          </View>
+        ) : noNet ? (
+          <View style={{ marginBottom: 12 }}>
+            <Notice text={'📴 Без сети: показываем сохранённое на устройстве.' + (waiting ? ' Ответов ждут связи: ' + waiting : '')} />
           </View>
         ) : null}
         {children}

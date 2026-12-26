@@ -21,3 +21,11 @@ export const bookContent = ok;
 export const apiGet = ok;
 export const getToken = async () => null;
 export const API_URL = '';
+/** Задания: тест подставляет ответы сервера. */
+export const practice = {};
+for (const name of ['practiceTasks', 'practiceTask', 'practicePack', 'practiceExercise', 'practiceAnswer']) practice[name] = ok;
+export const practiceTasks = (...a) => practice.practiceTasks(...a);
+export const practiceTask = (...a) => practice.practiceTask(...a);
+export const practicePack = (...a) => practice.practicePack(...a);
+export const practiceExercise = (...a) => practice.practiceExercise(...a);
+export const practiceAnswer = (...a) => practice.practiceAnswer(...a);

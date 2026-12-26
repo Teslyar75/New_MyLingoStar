@@ -19,6 +19,8 @@ import {
   type AsrStatus,
   type AsrUpload,
 } from '../api/client';
+import { isNetworkError } from '../offline/cache';
+import { setOnline, useOffline } from '../offline/net';
 import { colors, shape, gap, type as font, useSkinStyles } from '../theme';
 import { kvGet, kvSet } from '../storage/kv';
 
@@ -55,6 +57,8 @@ type Props = {
   /** Микрофон включён, ученик начинает говорить: с этого мига идёт время чтения. */
   onRecord?: () => void;
 };
+
+const NO_NET = 'Без сети произношение не проверить. Слушайте образец и повторяйте.';
 
 const MODES: Array<{ id: Mode; label: string }> = [
   { id: 'word', label: 'Слово' },
@@ -139,6 +143,7 @@ export function PronunciationCheck({
   const [status, setStatus] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [asr, setAsr] = useState<AsrStatus | null>(null);
+  const noNet = useOffline();
   const [result, setResult] = useState<AsrResult | null>(null);
   const [hint, setHint] = useState(false);
   const slotHeightRef = useRef<number | null>(null);
@@ -235,7 +240,7 @@ export function PronunciationCheck({
     return () => {
       alive = false;
     };
-  }, [studyLang]);
+  }, [studyLang, noNet]);
 
   useEffect(() => {
     clearAdvance();
@@ -320,8 +325,9 @@ export function PronunciationCheck({
     } catch (e) {
       if (!mounted.current) return;
       const detail = e instanceof Error ? e.message : String(e);
+      if (isNetworkError(e)) setOnline(false);
       setError(
-        detail.includes('ffmpeg')
+        isNetworkError(e) ? NO_NET : detail.includes('ffmpeg')
           ? 'Не удалось подготовить запись. Попробуйте ещё раз.'
           : `Проверка не удалась: ${detail.slice(0, 120)}`,
       );
@@ -429,6 +435,10 @@ export function PronunciationCheck({
     setLevel(0);
     if (studyLang !== 'en' && asr && !asr.ok && asr.reason !== 'сервер недоступен') {
       setError('На сервере пока нет модели речи для этого языка. Можно слушать озвучку и повторять фразу самостоятельно.');
+      return;
+    }
+    if (noNet || asr?.reason === 'сервер недоступен') {
+      setError(NO_NET);
       return;
     }
     if (!asr?.ok) {

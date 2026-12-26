@@ -6,6 +6,7 @@ import { API_URL } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { LanguageSelectorCard } from '../components/LanguagePicker';
 import { UiLanguageSelectorCard } from '../components/UiLanguagePicker';
+import { OfflineCard } from '../offline/OfflineCard';
 import { CoursesCard } from '../courses/CoursesCard';
 import { PathScaffold } from '../components/PathScaffold';
 import { useAppState } from '../context/AppStateContext';
@@ -33,6 +34,8 @@ export function ProfileScreen() {
           <Text style={s.muted}>Вы не вошли. Прогресс демо хранится только на этом устройстве.</Text>
         )}
       </Card>
+
+      <OfflineCard />
 
       <CoursesCard />
 

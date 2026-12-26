@@ -5,7 +5,8 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../i18n/T';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
-import { practiceAttempt, practiceTask } from '../api/client';
+import { practiceAttempt } from '../api/client';
+import { keepTasks, practiceTask } from '../offline/tasks';
 import type { PracticeItem, PracticeTask } from '../api/client';
 import { languageByCode } from '../curriculum/languageStore';
 import { JoinGroupCard } from '../teacher/JoinGroupCard';
@@ -66,6 +67,7 @@ export function BasketHomeScreen({ navigation }: NativeStackScreenProps<BasketSt
       setLoading(false);
     }
     void basket.refreshAssigned();
+    void keepTasks();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isTeacher, pilot, scope]);
 

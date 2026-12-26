@@ -256,6 +256,10 @@ export function loadLevelSource(
       }
     })();
     levelCache.set(cacheKey, p);
+    // Демо вместо уровня не запоминаем: связь вернётся — откроется настоящий.
+    void p.then((src) => {
+      if (src.offline && levelCache.get(cacheKey) === p) levelCache.delete(cacheKey);
+    });
   }
   return p;
 }

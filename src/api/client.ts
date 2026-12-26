@@ -13,6 +13,7 @@ import { Platform } from 'react-native';
 import { getUiLanguage } from '../i18n/uiLanguageStore';
 import { isEmbedded, notifyProgress } from '../integration/hostBridge';
 import { canRecognize, NO_MODEL, statusFor, type AsrStatus } from './asrLang';
+import { cacheable, cachedGet } from '../offline/cache';
 import type { WorkKind, WorkReport, WorkState } from '../teacher/report';
 import { grammarCheckPayload, type GrammarSource, type GrammarModule } from '../grammarCatalog';
 
@@ -340,7 +341,9 @@ export async function apiRequest<T>(path: string, options: ApiOptions = {}): Pro
   return (await response.json()) as T;
 }
 
-export const apiGet = <T>(path: string) => apiRequest<T>(path);
+/** Уроки и свои задания остаются на устройстве; внутри программы и сайта копии не нужны — сервер рядом. */
+export const apiGet = <T>(path: string): Promise<T> =>
+  cacheable(path) && !usesHostSession() ? cachedGet(path, getUiLanguage(), () => apiRequest<T>(path)) : apiRequest<T>(path);
 export const apiPost = <T>(path: string, body?: unknown) =>
   apiRequest<T>(path, { method: 'POST', body });
 
@@ -1090,8 +1093,16 @@ export const practiceExercise = (taskId: number, key: string) =>
   apiGet<PracticeExercise>(`/api/english/practice/tasks/${taskId}/exercise?key=${encodeURIComponent(key)}`);
 
 /** Письменный ответ: верно или нет, решает сервер. */
-export const practiceAnswer = (taskId: number, itemKey: string, answers: Record<string, string>) =>
-  apiPost<PracticeAnswer>(`/api/english/practice/tasks/${taskId}/attempt`, { item_key: itemKey, answers });
+export const practiceAnswer = (
+  taskId: number,
+  itemKey: string,
+  answers: Record<string, string>,
+  /** Номер ответа — чтобы повторная отправка не засчиталась дважды; время и день — если отвечали без сети. */
+  sent: { event_id?: string; done_at?: string; day?: string } = {},
+) => apiPost<PracticeAnswer>(`/api/english/practice/tasks/${taskId}/attempt`, { item_key: itemKey, answers, ...sent });
+
+/** Мои незакрытые задания вместе с упражнениями — для занятий без сети. */
+export const practicePack = () => apiGet<{ tasks: PracticeTask[] }>('/api/english/practice/pack');
 
 /** Режим преподавателя: группы, ученики и тот же банк заданий PracticeTask. */
 export type TeacherGroup = {
