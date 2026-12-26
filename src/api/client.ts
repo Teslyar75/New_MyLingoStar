@@ -652,7 +652,11 @@ export type AsrResult = {
   xp?: number;
 };
 
+/** Языки, которые сервер умеет распознавать. Книга бывает и на другом. */
+const ASR_LANGS = ['en', 'de', 'es', 'fr', 'it'];
+
 export async function asrStatus(lang = 'en'): Promise<AsrStatus> {
+  if (!ASR_LANGS.includes(lang)) return { ok: false, lang, reason: 'no-model' };
   const status = await apiGet<AsrStatus>('/api/english/asr/status' + (lang === 'en' ? '' : `?lang=${lang}`));
   // Старый сервер ответил бы «готово» про английскую модель и слушал бы немецкий ею.
   return lang === 'en' || status.lang === lang ? status : { ok: false, lang, reason: 'no-model' };

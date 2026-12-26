@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 
 import { asrCheck, asrStatus } from '../src/api/client';
-import { STUDY_LANGUAGES } from '../src/curriculum/languageStore';
+import { languageByCode } from '../src/curriculum/languageStore';
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -25,6 +25,7 @@ test('модель спрашивается для своего языка, ст
   answer({ ok: true });
   assert.equal((await asrStatus('de')).ok, false);
   assert.equal((await asrStatus()).ok, true);
+  assert.equal((await asrStatus('uk')).ok, false);
 });
 
 test('запись уходит с языком', async () => {
@@ -35,5 +36,5 @@ test('запись уходит с языком', async () => {
 });
 
 test('речь проверяется на всех языках изучения', () => {
-  for (const l of STUDY_LANGUAGES) assert.equal(l.asrCode, l.code);
+  for (const code of ['en', 'de', 'es', 'fr', 'it']) assert.equal(languageByCode(code).asrCode, code);
 });
