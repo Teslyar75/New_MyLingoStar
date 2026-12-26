@@ -355,7 +355,7 @@ function SetDetail({ navigation, kind, setKey, title, level, group, crumbLabel }
   const s = useSkinStyles(makeStyles);
   const { lang } = useStudyLanguage();
   useProgressVersion();
-  useSortMarksVersion();
+  const marksVersion = useSortMarksVersion();
   const [items, setItems] = useState<PathItem[]>([]);
   const [categories, setCategories] = useState<Array<{ id: string; title: string; icon?: string }>>([]);
   const [offline, setOffline] = useState(false);
@@ -431,7 +431,9 @@ function SetDetail({ navigation, kind, setKey, title, level, group, crumbLabel }
       list = list.filter((it) => (it.level || it.cefr || '').toUpperCase().startsWith(levelFilter));
     }
     return list;
-  }, [items, view, query, status, verbKind, grammarSource, category, levelFilter, kind, setKey]);
+    // marksVersion: свайпнутая карточка сразу уходит из своего списка
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, view, query, status, verbKind, grammarSource, category, levelFilter, kind, setKey, marksVersion]);
 
   useEffect(() => {
     setShown(PAGE);
