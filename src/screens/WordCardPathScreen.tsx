@@ -93,7 +93,12 @@ export function WordCardPathScreen({ navigation, route }: Props) {
   }, [itemKey]);
 
   const fromSets = route.params.origin === 'sets';
-  const setsCrumbs = (last: string) => [
+  const review = route.params.origin === 'review';
+  const setsCrumbs = (last: string) => review ? [
+    { label: 'Сегодня', onPress: () => (navigation as unknown as { popToTop: () => void }).popToTop() },
+    { label: 'Повторение' },
+    { label: last },
+  ] : [
     {
       label: 'Наборы',
       onPress: () => (navigation as unknown as { navigate: (name: string) => void }).navigate('FrequencyHome'),
@@ -116,7 +121,8 @@ export function WordCardPathScreen({ navigation, route }: Props) {
   const examples = item?.examples ?? [];
   const siblings = ctx?.siblings ?? [];
   const idx = siblings.findIndex((x) => x.key === itemKey);
-  const nextSibling = idx >= 0 ? siblings.slice(idx + 1).find((x) => itemStatus(x).status !== 'mastered') ?? siblings[idx + 1] : undefined;
+  // на повторении карточки уже изучены: идём по порядку, а не к первой неизученной
+  const nextSibling = review ? siblings[idx + 1] : idx >= 0 ? siblings.slice(idx + 1).find((x) => itemStatus(x).status !== 'mastered') ?? siblings[idx + 1] : undefined;
 
   const nodes: PathNode[] = useMemo(
     () =>
@@ -172,7 +178,7 @@ export function WordCardPathScreen({ navigation, route }: Props) {
     return (
       <PathScaffold
         title={item.label}
-        crumbs={fromSets ? setsCrumbs(item.label) : [
+        crumbs={fromSets || review ? setsCrumbs(item.label) : [
           { label: 'Путь', onPress: () => navigation.navigate('LevelPath') },
           ...(level ? [{ label: level, onPress: () => navigation.navigate('LevelPath') }] : []),
           ...(level && lessonId
@@ -216,7 +222,7 @@ export function WordCardPathScreen({ navigation, route }: Props) {
   return (
     <PathScaffold
       title={item ? item.label : 'Карточка'}
-      crumbs={fromSets ? setsCrumbs(item ? item.label : '…') : [
+      crumbs={fromSets || review ? setsCrumbs(item ? item.label : '…') : [
         { label: 'Путь', onPress: () => navigation.navigate('LevelPath') },
         ...(level ? [{ label: level, onPress: () => navigation.navigate('LevelPath') }] : []),
         ...(level && lessonId

@@ -13,7 +13,7 @@ import { HostIntegration } from './src/integration/HostIntegration';
 import './src/curriculum/resetContent';
 import { LanguageProvider, useLanguage } from './src/i18n/LanguageContext';
 import { StudyLanguageProvider } from './src/curriculum/languageStore';
-import type { BasketStackParams, FrequencyStackParams, PathStackParams, RootTabs } from './src/navigation/types';
+import type { BasketStackParams, FrequencyStackParams, PathStackParams, RootTabs, TodayStackParams } from './src/navigation/types';
 import { BasketHomeScreen, TaskDetailScreen } from './src/screens/BasketScreens';
 import { BookCheckScreen, BookHomeworkScreen, BookReaderScreen, BooksScreen } from './src/screens/BooksScreens';
 import { FreeBooksScreen } from './src/screens/FreeBooksScreen';
@@ -34,22 +34,34 @@ import { LoginScreen } from './src/screens/LoginScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { SetPathScreen } from './src/screens/SetPathScreen';
 import { TeacherLessonBasketScreen } from './src/screens/TeacherLessonBasketScreen';
+import { TodayScreen } from './src/screens/TodayScreen';
 import { WordCardPathScreen } from './src/screens/WordCardPathScreen';
 import { colors, useSkin } from './src/theme';
 import { SkinProvider } from './src/theme/SkinContext';
 import { FontScaleProvider } from './src/theme/fontScaleStore';
 
 const Tab = createBottomTabNavigator<RootTabs>();
+const TodayStack = createNativeStackNavigator<TodayStackParams>();
 const PathStack = createNativeStackNavigator<PathStackParams>();
 const FreqStack = createNativeStackNavigator<FrequencyStackParams>();
 const BasketStack = createNativeStackNavigator<BasketStackParams>();
 
 const TAB_GLYPHS: Record<string, string> = {
+  TodayTab: '☀️',
   PathTab: '🛤️',
   FrequencyTab: '📚',
   BasketTab: '🧺',
   Profile: '👤',
 };
+
+function TodayNavigator() {
+  return (
+    <TodayStack.Navigator screenOptions={{ headerShown: false }}>
+      <TodayStack.Screen name="Today" component={TodayScreen} />
+      <TodayStack.Screen name="WordCardPath" component={WordCardPathScreen} />
+    </TodayStack.Navigator>
+  );
+}
 
 function PathNavigator() {
   return (
@@ -150,7 +162,7 @@ function CustomTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
 }
 
 /** Открытый раздел: смена темы или языка пересобирает вкладки, а место остаётся. */
-let lastTab: keyof RootTabs = 'PathTab';
+let lastTab: keyof RootTabs = 'TodayTab';
 
 function MainTabs() {
   const { interfaceLanguage } = useLanguage();
@@ -165,6 +177,7 @@ function MainTabs() {
       tabBar={(props) => <CustomTabBar {...props} />}
       screenOptions={{ headerShown: false }}
     >
+      <Tab.Screen name="TodayTab" component={TodayNavigator} options={{ title: 'Сегодня' }} />
       <Tab.Screen name="PathTab" component={PathNavigator} options={{ title: 'Путь' }} />
       <Tab.Screen name="FrequencyTab" component={FrequencyNavigator} options={{ title: 'Наборы' }} />
       <Tab.Screen
