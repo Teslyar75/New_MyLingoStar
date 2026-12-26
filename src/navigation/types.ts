@@ -23,6 +23,7 @@ export type PathStackParams = {
 
 export type TodayStackParams = {
   Today: undefined;
+  Activity: undefined;
   WordCardPath: PathStackParams['WordCardPath'];
 };
 

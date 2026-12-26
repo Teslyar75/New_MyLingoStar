@@ -35,6 +35,7 @@ import { ProfileScreen } from './src/screens/ProfileScreen';
 import { SetPathScreen } from './src/screens/SetPathScreen';
 import { TeacherLessonBasketScreen } from './src/screens/TeacherLessonBasketScreen';
 import { TodayScreen } from './src/screens/TodayScreen';
+import { ActivityScreen } from './src/screens/ActivityScreen';
 import { WordCardPathScreen } from './src/screens/WordCardPathScreen';
 import { colors, useSkin } from './src/theme';
 import { SkinProvider } from './src/theme/SkinContext';
@@ -58,6 +59,7 @@ function TodayNavigator() {
   return (
     <TodayStack.Navigator screenOptions={{ headerShown: false }}>
       <TodayStack.Screen name="Today" component={TodayScreen} />
+      <TodayStack.Screen name="Activity" component={ActivityScreen} />
       <TodayStack.Screen name="WordCardPath" component={WordCardPathScreen} />
     </TodayStack.Navigator>
   );

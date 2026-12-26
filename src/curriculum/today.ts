@@ -80,3 +80,20 @@ export function streak(days: Days, today: string): number {
 export function lastWeek(days: Days, today: string): Array<{ day: string; count: number }> {
   return Array.from({ length: 7 }, (_, i) => shift(today, i - 6)).map((day) => ({ day, count: days[day] ?? 0 }));
 }
+
+/** Год занятий неделями с понедельника; последняя неделя — текущая. null — день ещё не наступил. */
+export function yearGrid(days: Days, today: string): Array<Array<{ day: string; count: number } | null>> {
+  const first = shift(today, -364);
+  const [y, m, d] = first.split('-').map(Number);
+  let day = shift(first, -((new Date(y, m - 1, d, 12).getDay() + 6) % 7));
+  const weeks: Array<Array<{ day: string; count: number } | null>> = [];
+  while (day <= today) {
+    const week = Array.from({ length: 7 }, (_, i) => shift(day, i));
+    weeks.push(week.map((x) => (x <= today ? { day: x, count: days[x] ?? 0 } : null)));
+    day = shift(day, 7);
+  }
+  return weeks;
+}
+
+/** Яркость клетки 0–4: границы как в прежнем календаре Star Typing Mobile. */
+export const dayLevel = (count: number) => (count <= 0 ? 0 : count <= 2 ? 1 : count <= 5 ? 2 : count <= 10 ? 3 : 4);

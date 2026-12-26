@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { ItemProgress } from '../src/curriculum/progress';
-import { DAY_MS, dayOf, dueAt, dueKeys, lastWeek, mergeDays, reviewExample, streak } from '../src/curriculum/today';
+import { dayLevel, yearGrid, DAY_MS, dayOf, dueAt, dueKeys, lastWeek, mergeDays, reviewExample, streak } from '../src/curriculum/today';
 import { UI_DICTIONARIES } from '../src/i18n/uiDictionaries';
 import { sortedKeys, translatePhrase } from '../src/i18n/translate';
 
@@ -66,11 +66,28 @@ test('неделя заканчивается сегодня, дни разны�
   assert.deepEqual(mergeDays({ a: 5, b: 1 }, { a: 3, c: 2 }), { a: 5, b: 1, c: 2 });
 });
 
+test('календарь: год неделями с понедельника, будущие дни пустые', () => {
+  for (const today of ['2026-12-26', '2026-12-27', '2026-12-28', '2028-02-29', '2026-03-30']) {
+    const weeks = yearGrid({ [today]: 4 }, today);
+    const flat = weeks.flat();
+    const real = flat.filter((d) => d !== null);
+    assert.ok(weeks.length === 53 || weeks.length === 54);
+    assert.equal(new Date(real[0]!.day + 'T12:00:00').getDay(), 1);
+    assert.deepEqual(real.at(-1), { day: today, count: 4 });
+    assert.ok(real.length >= 365 && real.length <= 371);
+    assert.equal(new Set(real.map((d) => d!.day)).size, real.length);       // переход на летнее время дней не теряет и не двоит
+    assert.ok(flat.slice(flat.indexOf(null) === -1 ? flat.length : flat.indexOf(null)).every((d) => d === null));
+  }
+  assert.deepEqual([0, 1, 2, 3, 5, 6, 10, 11].map(dayLevel), [0, 1, 1, 2, 2, 3, 3, 4]);
+});
+
 test('подписи «Сегодня» переведены', () => {
   const phrases = ['Сегодня', '🔥 Дней подряд: 3', '🎯 Цель на сегодня', '🎯 Цель на сегодня выполнена', 'Заданий: 3 / 10',
     '🔁 Повторить сегодня', 'Собираем карточки…', 'Карточек: 5 · house, tree…', '▶ Повторить: 5', '🛤️ Продолжить путь',
     '🧺 Задания: 2', 'Повторение', 'Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб',
-    'Всё повторено. Новые карточки вернутся сюда через 1, 3, 7, 21 и 60 дней.'];
+    'Всё повторено. Новые карточки вернутся сюда через 1, 3, 7, 21 и 60 дней.',
+    '📅 Календарь активности ›', 'Календарь активности', 'Дней подряд', 'Активных дней', 'Заданий за год', 'Меньше', 'Больше',
+    'В этот день занятий не было.', 'Считаются занятия в приложении, в программе и на сайте. Нажмите на день, чтобы увидеть число заданий.'];
   for (const [lang, dict] of Object.entries(UI_DICTIONARIES)) {
     const keys = sortedKeys(dict);
     for (const p of phrases) {
