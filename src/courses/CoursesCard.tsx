@@ -70,6 +70,8 @@ export function CoursesCard() {
     try {
       await updateCity(next);
       updatePilot({ city: next });
+      // Город теперь в аккаунте: старая запись не должна вернуться, если его сотрут на другом устройстве.
+      await kvSet(localKey, '');
       setNote(null);
     } catch {
       setNote('Город сохранён только на этом устройстве.');
