@@ -32,6 +32,9 @@ import type { BookFile, LibraryBook, PracticeTask } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { BookParagraphText } from '../components/BookParagraphText';
 import { BookWordSheet } from '../components/BookWordSheet';
+import { SwipeParagraph } from '../components/SwipeParagraph';
+import { useHiddenParagraphs } from '../books/hiddenParagraphs';
+import { between, pageOf, tap, toggle, visibleParagraphs } from '../books/paragraphPick';
 import { TimeSlider, TimeStepButton } from '../components/TimeSlider';
 import { PathScaffold } from '../components/PathScaffold';
 import { TextScaleStepper } from '../theme/FontScaleControls';
@@ -48,9 +51,11 @@ import {
   useBookCefrVersion,
   loadBookStats,
   loadLastPage,
+  loadLastPara,
   loadReadingProgress,
   saveBookStats,
   saveLastPage,
+  saveLastPara,
   saveReadingProgress,
 } from '../books/bookStore';
 import type { BookHomework, ReadingProgress } from '../books/bookStore';
@@ -415,7 +420,8 @@ export function BookReaderScreen({
   const [bookTitle, setBookTitle] = useState(title ?? 'Книга');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [page, setPage] = useState(0);
+  /** Где читаем: номер абзаца. Страница считается от него — убранные абзацы её сдвигают. */
+  const [at, setAt] = useState(1);
   const [pageReady, setPageReady] = useState(false);
   const [jump, setJump] = useState('');
   const [word, setWord] = useState<string | null>(null);
@@ -463,7 +469,15 @@ export function BookReaderScreen({
   }, [id]);
 
   const paragraphs = useMemo(() => splitParagraphs(body), [body]);
-  const pages = useMemo(() => paginate(paragraphs), [paragraphs]);
+  // Убранные абзацы (предисловие, оглавление…): книга не меняется, их всегда можно вернуть.
+  const { hidden: hiddenOrNull, change: changeHidden } = useHiddenParagraphs(String(pilot?.id ?? 'guest'), id);
+  const hidden = useMemo(() => hiddenOrNull ?? new Set<number>(), [hiddenOrNull]);
+  const [showHidden, setShowHidden] = useState(false);
+  const [lastHidden, setLastHidden] = useState<number | null>(null);
+  const visible = useMemo(() => visibleParagraphs(paragraphs, hidden), [paragraphs, hidden]);
+  const numbers = useMemo(() => visible.map((p) => p.n), [visible]);
+  const allPages = useMemo(() => paginate(paragraphs), [paragraphs]);
+  const pages = useMemo(() => (showHidden ? allPages : paginate(visible)), [showHidden, allPages, visible]);
 
   // Автооценка CEFR: сохранённая или посчитанная при первом открытии.
   useEffect(() => {
@@ -485,25 +499,35 @@ export function BookReaderScreen({
 
   useEffect(() => {
     if (!paragraphs.length) return;
-    saveBookStats(id, { paragraphs: paragraphs.length, pages: pages.length });
-  }, [id, paragraphs.length, pages.length]);
+    saveBookStats(id, { paragraphs: paragraphs.length, pages: allPages.length });
+  }, [id, paragraphs.length, allPages.length]);
 
   useEffect(() => {
-    if (loading || pageReady) return;
+    if (loading || pageReady || !hiddenOrNull) return;
     let alive = true;
-    void loadLastPage(id).then((saved) => {
+    void Promise.all([loadLastPara(id), loadLastPage(id)]).then(([para, saved]) => {
       if (!alive) return;
-      const start = saved ?? Math.max(0, position || 0);
-      setPage(Math.max(0, Math.min(Math.max(0, total - 1), start)));
+      const start = Math.min(Math.max(0, allPages.length - 1), Math.max(0, saved ?? position ?? 0));
+      setAt(para ?? allPages[start]?.paragraphs[0].n ?? 1);
       setPageReady(true);
     });
     return () => {
       alive = false;
     };
-  }, [loading, pageReady, id, position, total]);
+  }, [loading, pageReady, id, position, allPages, hiddenOrNull]);
 
-  const safePage = total ? Math.min(page, total - 1) : 0;
+  const safePage = total ? pageOf(pages, at) : 0;
   const current = pages[safePage];
+
+  /** Открыть страницу и запомнить место; на сервер уходит номер страницы полной книги — он общий для всех устройств. */
+  const openPage = (p: number) => {
+    const n = pages[p].paragraphs[0].n;
+    const full = pageOf(allPages, n);
+    setAt(n);
+    saveLastPara(id, n);
+    saveLastPage(id, full);
+    void saveBookPosition(id, full, 'reader').catch(() => undefined);
+  };
 
   const clearListen = () => {
     continuousRef.current = false;
@@ -520,7 +544,7 @@ export function BookReaderScreen({
 
   /** Начать непрерывное чтение с абзаца n и до конца книги (границу можно задать позже). */
   const startContinuous = (n: number) => {
-    const list = paragraphs.filter((x) => x.n >= n);
+    const list = visible.filter((x) => x.n >= n);
     if (!list.length) return;
     continuousRef.current = true;
     listenFromRef.current = n;
@@ -595,88 +619,51 @@ export function BookReaderScreen({
     const p = Math.max(0, Math.min(total - 1, next));
     clearListen();
     tts.stop();
-    setPage(p);
-    saveLastPage(id, p);
-    void saveBookPosition(id, p, 'reader').catch(() => undefined);
+    openPage(p);
   };
 
   // Автоперелистывание: показываем страницу, на которой сейчас звучит абзац.
   useEffect(() => {
     if (!continuousRef.current || !tts.speaking || tts.active == null || !pageReady) return;
     const idx = pages.findIndex((pg) => pg.paragraphs.some((x) => x.n === tts.active));
-    if (idx >= 0 && idx !== safePage) {
-      setPage(idx);
-      saveLastPage(id, idx);
-      void saveBookPosition(id, idx, 'reader').catch(() => undefined);
-    }
+    if (idx >= 0 && idx !== safePage) openPage(idx);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tts.active, tts.speaking, pages, pageReady]);
-
-  const rangeList = (lo: number, hi: number) => {
-    const out: number[] = [];
-    for (let i = lo; i <= hi; i += 1) out.push(i);
-    return out;
-  };
 
   const clearSelection = () => {
     setSelected([]);
     setPickAnchor(null);
   };
 
-  /**
-   * Выбор абзацев для ДЗ нажатием:
-   *  - ничего не выбрано → нажатый ¶N становится началом (выбран один абзац);
-   *  - начало выбрано, конца ещё нет → нажатие на тот же ¶N оставляет один абзац,
-   *    нажатие на другой ¶M выбирает весь диапазон между ними;
-   *  - диапазон уже выбран → нажатие раньше начала сдвигает начало, позже конца — конец,
-   *    внутри диапазона — это новый конец (диапазон укорачивается);
-   *  - повторное нажатие на единственный выбранный абзац снимает выбор.
-   */
   const pickPara = (n: number) => {
-    if (!selected.length) {
-      setSelected([n]);
-      setPickAnchor(n);
-      return;
-    }
-    const lo = selected[0];
-    const hi = selected[selected.length - 1];
-    if (pickAnchor != null) {
-      if (n === pickAnchor) {
-        setPickAnchor(null); // подтвердить один абзац ¶N
-        return;
-      }
-      setSelected(rangeList(Math.min(pickAnchor, n), Math.max(pickAnchor, n)));
-      setPickAnchor(null);
-      return;
-    }
-    if (lo === hi && n === lo) {
-      clearSelection();
-      return;
-    }
-    if (n < lo) {
-      setSelected(rangeList(n, hi));
-      return;
-    }
-    if (n > hi) {
-      setSelected(rangeList(lo, n));
-      return;
-    }
-    // внутри диапазона (или на его границе) — новый конец
-    if (n === lo) {
-      setSelected([lo]);
-      setPickAnchor(lo);
-      return;
-    }
-    setSelected(rangeList(lo, n));
+    const next = tap({ selected, anchor: pickAnchor }, n, numbers);
+    setSelected(next.selected);
+    setPickAnchor(next.anchor);
   };
+
+  /** Свайп вправо: абзац в задание, можно вразброс. */
+  const togglePara = (n: number) => {
+    setSelected((old) => toggle(old, n));
+    setPickAnchor(null);
+  };
+
+  const hideParas = (list: number[]) => {
+    if (tts.speaking) stopAll();
+    changeHidden(list, true);
+    setSelected((old) => old.filter((n) => !list.includes(n)));
+    setPickAnchor(null);
+  };
+  const restoreParas = (list: number[]) => {
+    changeHidden(list, false);
+    setLastHidden(null);
+  };
+  const above = lastHidden != null ? numbers.filter((n) => n < lastHidden) : [];
 
   const addRange = () => {
     const a = Number(rangeFrom);
     const b = Number(rangeTo || rangeFrom);
     if (!a || !b) return;
-    const lo = Math.max(1, Math.min(a, b));
-    const hi = Math.min(paragraphs.length, Math.max(a, b));
-    setSelected(rangeList(lo, hi));
+    setSelected(between(numbers, a, b));
     setPickAnchor(null);
   };
 
@@ -700,7 +687,7 @@ export function BookReaderScreen({
           <Text style={s.muted}>
             {total ? 'Стр. ' + (safePage + 1) + ' из ' + total : 'Стр. 0 из 0'}
             {firstN ? ' · абзацы ¶' + firstN + (lastN !== firstN ? '–¶' + lastN : '') : ''}
-            {' · всего ' + paragraphs.length + ' абз.'}
+            {' · всего ' + visible.length + ' абз.'}
           </Text>
           {body ? <CefrBadge est={cefrEst} pending={cefrPending} /> : null}
         </View>
@@ -785,7 +772,7 @@ export function BookReaderScreen({
                 onPress={() => {
                   const ns = current?.paragraphs.map((p) => p.n) ?? [];
                   if (!ns.length) return;
-                  setSelected(rangeList(ns[0], ns[ns.length - 1]));
+                  setSelected(between(numbers, ns[0], ns[ns.length - 1]));
                   setPickAnchor(null);
                 }}
               />
@@ -804,8 +791,36 @@ export function BookReaderScreen({
       ) : null}
 
       <View style={{ height: 12 }} />
-      {!loading && total === 0 && !error ? <Notice text="В книге нет текста." /> : null}
-      {current?.paragraphs.map((p) => {
+      {!loading && !paragraphs.length && !error ? <Notice text="В книге нет текста." /> : null}
+      {!loading && paragraphs.length ? (
+        <Text style={s.hint}>
+          {isTeacher ? 'Свайп абзаца влево — убрать лишнее, вправо — добавить в задание.' : 'Свайп абзаца влево — убрать лишнее.'}
+        </Text>
+      ) : null}
+      {hidden.size ? (
+        <View style={s.listenPill}>
+          <Text style={s.listenPillText}>
+            {lastHidden != null ? 'Убран абзац ¶' + lastHidden + ' · ' : ''}
+            {'Убрано абзацев: ' + hidden.size}
+          </Text>
+          {lastHidden != null ? <Button small title="↩ Вернуть" onPress={() => restoreParas([lastHidden])} /> : null}
+          {above.length ? (
+            <Button small kind="secondary" title={'Убрать и всё выше: ' + above.length} onPress={() => { hideParas(above); }} />
+          ) : null}
+          <Button small kind="secondary" title={showHidden ? 'Спрятать убранные' : 'Показать убранные'} onPress={() => setShowHidden((v) => !v)} />
+          <Button small kind="secondary" title="Вернуть все" onPress={() => { restoreParas([...hidden]); setShowHidden(false); }} />
+        </View>
+      ) : null}
+      {isTeacher && !assignMode && selected.length ? (
+        <View style={s.listenPill}>
+          <Text style={s.listenPillText}>
+            {'В задании: ' + formatParagraphRanges(selected) + ' · ' + plural(countParagraphWords(paragraphs.filter((p) => selected.includes(p.n))), 'слово', 'слова', 'слов')}
+          </Text>
+          <Button small title="📝 Оформить задание" onPress={() => setAssignMode(true)} />
+          <Button small kind="secondary" title="Сбросить" onPress={clearSelection} />
+        </View>
+      ) : null}
+      {pageReady ? current?.paragraphs.map((p) => {
         const isSel = selected.includes(p.n);
         const reading = tts.active === p.n;
         const isStart = listenActive && listenFrom === p.n;
@@ -813,7 +828,16 @@ export function BookReaderScreen({
         const inRange =
           listenActive && listenFrom != null && listenTo != null && p.n > listenFrom && p.n < listenTo;
         return (
-          <View key={p.n} style={[s.para, inRange && s.paraInRange, reading && s.paraReading, assignMode && isSel && s.paraSelected]}>
+          <SwipeParagraph
+            key={p.n}
+            n={p.n}
+            hidden={hidden.has(p.n)}
+            picked={isSel}
+            onHide={() => { hideParas([p.n]); setLastHidden(p.n); }}
+            onRestore={() => restoreParas([p.n])}
+            onPick={isTeacher ? () => togglePara(p.n) : undefined}
+          >
+          <View style={[s.para, s.paraSwipe, inRange && s.paraInRange, reading && s.paraReading, isSel && s.paraSelected]}>
             <View style={s.paraHead}>
               <Pressable
                 onPress={() => (assignMode ? pickPara(p.n) : onParaNumber(p.n))}
@@ -867,8 +891,9 @@ export function BookReaderScreen({
               <BookParagraphText text={p.text} onWord={setWord} highlight={highlight} />
             )}
           </View>
+          </SwipeParagraph>
         );
-      })}
+      }) : null}
 
       {/* Листание */}
       {total > 0 ? (
@@ -1516,6 +1541,7 @@ const makeStyles = () =>
       padding: 12,
       marginBottom: 10,
     },
+    paraSwipe: { marginBottom: 0 },
     paraReading: { borderColor: colors.accent, borderWidth: 2, backgroundColor: colors.accentSoft },
     paraInRange: { borderColor: colors.accent },
     paraNumEnd: { borderStyle: 'dashed' },
