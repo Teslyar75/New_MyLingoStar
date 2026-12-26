@@ -630,6 +630,8 @@ export const grammarCheck = (
 /** Серверное распознавание речи: тот же Vosk и та же оценка, что в десктопе. */
 export type AsrStatus = {
   ok: boolean;
+  /** За какой язык ответил сервер. Старый сервер знает только английский и поля не присылает. */
+  lang?: string;
   reason?: string | null;
   model?: string | null;
 };
@@ -650,7 +652,11 @@ export type AsrResult = {
   xp?: number;
 };
 
-export const asrStatus = () => apiGet<AsrStatus>('/api/english/asr/status');
+export async function asrStatus(lang = 'en'): Promise<AsrStatus> {
+  const status = await apiGet<AsrStatus>('/api/english/asr/status' + (lang === 'en' ? '' : `?lang=${lang}`));
+  // Старый сервер ответил бы «готово» про английскую модель и слушал бы немецкий ею.
+  return lang === 'en' || status.lang === lang ? status : { ok: false, lang, reason: 'no-model' };
+}
 
 export type AsrUpload = Blob | { uri: string; name: string; type: string };
 
@@ -661,6 +667,7 @@ export async function asrCheck(opts: {
   targetWord?: string;
   wordId?: number;
   soundsLike?: string[];
+  lang?: string;
 }): Promise<AsrResult> {
   const token = await getToken();
   const headers: Record<string, string> = {};
@@ -678,6 +685,7 @@ export async function asrCheck(opts: {
   form.append('mode', opts.mode);
   form.append('word_id', String(opts.wordId ?? 0));
   form.append('sounds_like', (opts.soundsLike ?? []).join(','));
+  form.append('lang', opts.lang ?? 'en');
 
   const response = await fetch(`${API_URL}/api/english/asr`, {
     method: 'POST',

@@ -214,9 +214,6 @@ export function PronunciationCheck({
 
   useEffect(() => {
     mounted.current = true;
-    void asrStatus()
-      .then((data) => { if (mounted.current) setAsr(data); })
-      .catch(() => { if (mounted.current) setAsr({ ok: false, reason: 'сервер недоступен' }); });
     return () => {
       mounted.current = false;
       webStop.current?.();
@@ -225,6 +222,17 @@ export function PronunciationCheck({
       if (frame.current !== null) cancelAnimationFrame(frame.current);
     };
   }, []);
+
+  useEffect(() => {
+    let alive = true;
+    setAsr(null);
+    void asrStatus(studyLang)
+      .then((data) => { if (alive) setAsr(data); })
+      .catch(() => { if (alive) setAsr({ ok: false, reason: 'сервер недоступен' }); });
+    return () => {
+      alive = false;
+    };
+  }, [studyLang]);
 
   useEffect(() => {
     clearAdvance();
@@ -269,6 +277,7 @@ export function PronunciationCheck({
         setTaskProgress('не удалось обновить задание');
       }
     }
+    if (studyLang !== 'en') return; // склад качества — только английский словарь
     try {
       const q = await warehouseQuality({ wordId: target, group, score, si });
       setQuality(`${q.filled}/${q.goal}${q.complete ? ' · отработано' : ''}`);
@@ -287,7 +296,8 @@ export function PronunciationCheck({
         mode: asrMode,
         expected,
         targetWord: asrMode === 'sentence' && reportQuality ? word : undefined,
-        wordId,
+        wordId: studyLang === 'en' ? wordId : 0,
+        lang: studyLang,
       });
       if (!mounted.current) return;
       setResult(data);
@@ -414,8 +424,8 @@ export function PronunciationCheck({
     setError(null);
     setResult(null);
     setLevel(0);
-    if (studyLang && studyLang !== 'en') {
-      setError('Проверка произношения через Vosk сейчас настроена только для английского. Вы можете слушать озвучку и тренировать фразу самостоятельно.');
+    if (studyLang !== 'en' && asr && !asr.ok && asr.reason !== 'сервер недоступен') {
+      setError('На сервере пока нет модели речи для этого языка. Можно слушать озвучку и повторять фразу самостоятельно.');
       return;
     }
     if (!asr?.ok) {
