@@ -1311,6 +1311,7 @@ function ReadingCheck({ nav, taskId, itemKey, own }: { nav: AnyNav; taskId: numb
       finished.current = false;
       baseElapsed.current = 0;
       setElapsed(0);
+      setAttemptMsg(null);
     }
     startedAt.current = Date.now();
     setRunning(true);
