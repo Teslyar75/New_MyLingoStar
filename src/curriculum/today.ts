@@ -22,7 +22,15 @@ export function dueAt(p: ItemProgress): number | null {
   }
   if (tried.some((e) => e.manual === 'review' || (e.manual !== 'known' && e.last < PASS))) return 0;
   const wins = Math.max(1, ...tried.map((e) => e.attempts));
-  return last + INTERVALS[Math.min(wins, INTERVALS.length) - 1] * DAY_MS;
+  // удачно произнёс само слово — тоже повторил (p.at)
+  return Math.max(last, p.at ?? 0) + INTERVALS[Math.min(wins, INTERVALS.length) - 1] * DAY_MS;
+}
+
+/** С какого примера начать повторение: где ошибся, иначе — уже знакомый. */
+export function reviewExample(p: ItemProgress | undefined): number {
+  const tried = Object.entries(p?.examples ?? {}).filter(([, e]) => e.attempts > 0 || e.manual);
+  const wrong = tried.find(([, e]) => e.manual === 'review' || (e.manual !== 'known' && e.last < PASS));
+  return Number((wrong ?? tried[0])?.[0] ?? 0);
 }
 
 /** Ключи карточек языка, которые пора повторить: самые просроченные первыми. */

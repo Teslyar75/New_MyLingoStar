@@ -21,6 +21,7 @@ import { useStudyLanguage } from '../curriculum/languageStore';
 import {
   PASS_SCORE,
   exampleStatus,
+  getItemProgress,
   itemStatus,
   recordExampleScore,
   recordWordScore,
@@ -28,6 +29,7 @@ import {
   useProgressVersion,
 } from '../curriculum/progress';
 import { getItem, registerItem, updateItem } from '../curriculum/registry';
+import { dueAt, reviewExample } from '../curriculum/today';
 import type { Example, PathItem } from '../curriculum/types';
 import type { PathStackParams } from '../navigation/types';
 import { colors, useSkinStyles } from '../theme';
@@ -45,6 +47,7 @@ const KIND_RU: Record<PathItem['kind'], string> = {
 
 export function WordCardPathScreen({ navigation, route }: Props) {
   const { itemKey, level, lessonId, taskId } = route.params;
+  const review = route.params.origin === 'review';
   const s = useSkinStyles(makeStyles);
   useProgressVersion();
   const ctx = getItem(itemKey);
@@ -81,7 +84,7 @@ export function WordCardPathScreen({ navigation, route }: Props) {
       setItem(next);
       setLoading(false);
       const firstOpen = next.examples.findIndex((_, i) => exampleStatus(itemKey, i).status !== 'mastered');
-      setOpen(firstOpen >= 0 ? firstOpen : null);
+      setOpen(review ? reviewExample(getItemProgress(itemKey)) : firstOpen >= 0 ? firstOpen : null);
       const local = await localizeItem(next);
       if (!alive || local === next) return;
       updateItem(itemKey, local);
@@ -93,7 +96,6 @@ export function WordCardPathScreen({ navigation, route }: Props) {
   }, [itemKey]);
 
   const fromSets = route.params.origin === 'sets';
-  const review = route.params.origin === 'review';
   const setsCrumbs = (last: string) => review ? [
     { label: 'Сегодня', onPress: () => (navigation as unknown as { popToTop: () => void }).popToTop() },
     { label: 'Повторение' },
@@ -151,7 +153,7 @@ export function WordCardPathScreen({ navigation, route }: Props) {
                   taskId={taskId ?? null}
                   onResult={(score) => {
                     recordExampleScore(itemKey, i, score);
-                    if (score >= PASS_SCORE) {
+                    if (score >= PASS_SCORE && !review) {
                       const nextIdx = examples.findIndex((_, k) => k !== i && exampleStatus(itemKey, k).status !== 'mastered');
                       if (nextIdx >= 0) setTimeout(() => setOpen(nextIdx), 1400);
                     }
@@ -210,7 +212,12 @@ export function WordCardPathScreen({ navigation, route }: Props) {
     );
   }
 
-  const nextExample = examples.findIndex((_, i) => exampleStatus(itemKey, i).status !== 'mastered');
+  // на повторении хватает одного удачного ответа: дальше — следующая карточка
+  const progress = getItemProgress(itemKey);
+  const due = review && progress ? dueAt(progress) : null;
+  const nextExample = review
+    ? due !== null && due <= Date.now() && examples.length ? reviewExample(progress) : -1
+    : examples.findIndex((_, i) => exampleStatus(itemKey, i).status !== 'mastered');
   const status = item ? itemStatus(item) : null;
 
   const goNextSibling = () => {
@@ -233,7 +240,7 @@ export function WordCardPathScreen({ navigation, route }: Props) {
       onBack={() => navigation.goBack()}
       continueLabel={
         nextExample >= 0
-          ? `▶ Продолжить путь · пример ${nextExample + 1}`
+          ? `${review ? '▶ Повторить: пример' : '▶ Продолжить путь · пример'} ${nextExample + 1}`
           : nextSibling
             ? `▶ Следующая карточка · ${nextSibling.label}`
             : '✓ Готово'

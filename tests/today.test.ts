@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { ItemProgress } from '../src/curriculum/progress';
-import { DAY_MS, dayOf, dueAt, dueKeys, lastWeek, mergeDays, streak } from '../src/curriculum/today';
+import { DAY_MS, dayOf, dueAt, dueKeys, lastWeek, mergeDays, reviewExample, streak } from '../src/curriculum/today';
 import { UI_DICTIONARIES } from '../src/i18n/uiDictionaries';
 import { sortedKeys, translatePhrase } from '../src/i18n/translate';
 
@@ -23,6 +23,14 @@ test('ошибка возвращает сразу, удачный повтор 
   assert.equal(dueAt(card([ex(95, 2, ago(9)), ex(85, 3, ago(0))])), ago(0) + 7 * DAY_MS);
   assert.equal(dueAt(card([ex(95, 2, ago(9), 'review')])), 0);
   assert.equal(dueAt(card([ex(40, 1, ago(9), 'known')])), ago(9) + DAY_MS);
+});
+
+test('повторение начинается с примера, где была ошибка', () => {
+  assert.equal(reviewExample(card([ex(90, 1, 1), ex(30, 1, 2)])), 1);
+  assert.equal(reviewExample(card([ex(90, 1, 1), ex(95, 1, 2)])), 0);
+  assert.equal(reviewExample(undefined), 0);
+  const spoken = card([ex(90, 1, ago(5))], { at: ago(0), wordBest: 95 });
+  assert.equal(dueAt(spoken), ago(0) + DAY_MS);                          // произнёс само слово — повторил
 });
 
 test('«Знаю» и «Не знаю» ученика уважаются', () => {

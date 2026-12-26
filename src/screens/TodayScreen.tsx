@@ -90,6 +90,7 @@ export function TodayScreen({ navigation }: NativeStackScreenProps<TodayStackPar
       }
       crumbs={[{ label: 'Сегодня' }, { label: lang.name }]}
     >
+      <View style={s.cards}>
       <Card>
         <Text style={s.big}>{'🔥 Дней подряд: ' + series}</Text>
         <View style={s.week}>
@@ -135,6 +136,7 @@ export function TodayScreen({ navigation }: NativeStackScreenProps<TodayStackPar
         <Button title="🛤️ Продолжить путь" kind={review?.length ? 'secondary' : 'primary'} onPress={() => tabs?.navigate('PathTab')} />
         {tasks ? <Button title={'🧺 Задания: ' + tasks} kind="secondary" onPress={() => tabs?.navigate('BasketTab')} /> : null}
       </View>
+      </View>
     </PathScaffold>
   );
 }
@@ -153,5 +155,6 @@ const makeStyles = () =>
     dotToday: { borderColor: colors.accent },
     dotText: { color: colors.muted, fontWeight: '800' },
     dotTextOn: { color: colors.onAccent },
-    next: { gap: 10, marginTop: 4 },
+    cards: { gap: 12 },
+    next: { gap: 10 },
   });
