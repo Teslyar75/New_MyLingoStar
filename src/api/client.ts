@@ -48,6 +48,8 @@ export type Pilot = {
   /** Активный язык обучения и язык интерфейса — решение сервера, не локальный флаг. */
   learning_language?: string | null;
   interface_language?: string | null;
+  /** По желанию; видит только сам пилот. Старый сервер поля не присылает. */
+  city?: string;
 };
 
 export type AuthResponse = Pilot & { token: string };
@@ -343,8 +345,25 @@ export const apiPost = <T>(path: string, body?: unknown) =>
 export const login = (callsign: string, pin: string) =>
   apiPost<AuthResponse>('/api/pilots/login', { callsign, pin });
 
-export const register = (callsign: string, pin: string) =>
-  apiPost<AuthResponse>('/api/pilots/register', { callsign, pin });
+export const register = (callsign: string, pin: string, city = '') =>
+  apiPost<AuthResponse>('/api/pilots/register', { callsign, pin, city });
+
+export const updateCity = (city: string) => apiRequest<Pilot>('/api/pilots/me', { method: 'PATCH', body: { city } });
+
+/** Группа, которая занимается в приложении и разрешила себя показывать. */
+export type CoursePartner = {
+  id: number;
+  name: string;
+  langs: string[];
+  online: boolean;
+  url: string;
+  phone: string;
+  address: string;
+  about: string;
+};
+
+export const coursePartners = (city: string, lang: string) =>
+  apiGet<{ partners: CoursePartner[] }>(`/api/courses/partners?city=${encodeURIComponent(city)}&lang=${lang}`);
 
 /** Вход по одноразовому билету десктопа: PIN второй раз не спрашиваем. */
 export const loginByTicket = (callsign: string, ticket: string) =>

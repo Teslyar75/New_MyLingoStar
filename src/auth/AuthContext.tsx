@@ -20,7 +20,7 @@ type AuthValue = {
   pilot: Pilot | null;
   ready: boolean;
   signIn: (callsign: string, pin: string) => Promise<void>;
-  signUp: (callsign: string, pin: string) => Promise<void>;
+  signUp: (callsign: string, pin: string, city?: string) => Promise<void>;
   signOut: () => Promise<void>;
   /** Сервер уже сохранил выбор: обновляем локального пилота без повторного логина. */
   updatePilot: (patch: Partial<Pilot>) => void;
@@ -91,8 +91,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await setToken(auth.token);
         setPilot(auth);
       },
-      signUp: async (callsign, pin) => {
-        const auth: AuthResponse = await apiRegister(callsign, pin);
+      signUp: async (callsign, pin, city) => {
+        const auth: AuthResponse = await apiRegister(callsign, pin, city);
         await setToken(auth.token);
         setPilot(auth);
       },
