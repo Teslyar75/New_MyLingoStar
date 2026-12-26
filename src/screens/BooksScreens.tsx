@@ -473,7 +473,9 @@ export function BookReaderScreen({
   const { hidden: hiddenOrNull, change: changeHidden } = useHiddenParagraphs(String(pilot?.id ?? 'guest'), id);
   const hidden = useMemo(() => hiddenOrNull ?? new Set<number>(), [hiddenOrNull]);
   const [showHidden, setShowHidden] = useState(false);
-  const [lastHidden, setLastHidden] = useState<number | null>(null);
+  /** Убранное последним действием (и «всё выше» вместе с ним) — его возвращает «Вернуть». */
+  const [undo, setUndo] = useState<number[]>([]);
+  const lastHidden = undo.length ? undo[undo.length - 1] : null;
   const visible = useMemo(() => visibleParagraphs(paragraphs, hidden), [paragraphs, hidden]);
   const numbers = useMemo(() => visible.map((p) => p.n), [visible]);
   const allPages = useMemo(() => paginate(paragraphs), [paragraphs]);
@@ -655,7 +657,7 @@ export function BookReaderScreen({
   };
   const restoreParas = (list: number[]) => {
     changeHidden(list, false);
-    setLastHidden(null);
+    setUndo([]);
   };
   const above = lastHidden != null ? numbers.filter((n) => n < lastHidden) : [];
 
@@ -800,12 +802,12 @@ export function BookReaderScreen({
       {hidden.size ? (
         <View style={s.listenPill}>
           <Text style={s.listenPillText}>
-            {lastHidden != null ? 'Убран абзац ¶' + lastHidden + ' · ' : ''}
+            {undo.length === 1 ? 'Убран абзац ¶' + lastHidden + ' · ' : ''}
             {'Убрано абзацев: ' + hidden.size}
           </Text>
-          {lastHidden != null ? <Button small title="↩ Вернуть" onPress={() => restoreParas([lastHidden])} /> : null}
+          {lastHidden != null ? <Button small title="↩ Вернуть" onPress={() => restoreParas(undo)} /> : null}
           {above.length ? (
-            <Button small kind="secondary" title={'Убрать и всё выше: ' + above.length} onPress={() => { hideParas(above); }} />
+            <Button small kind="secondary" title={'Убрать и всё выше: ' + above.length} onPress={() => { hideParas(above); setUndo([...above, lastHidden!]); }} />
           ) : null}
           <Button small kind="secondary" title={showHidden ? 'Спрятать убранные' : 'Показать убранные'} onPress={() => setShowHidden((v) => !v)} />
           <Button small kind="secondary" title="Вернуть все" onPress={() => { restoreParas([...hidden]); setShowHidden(false); }} />
@@ -833,7 +835,7 @@ export function BookReaderScreen({
             n={p.n}
             hidden={hidden.has(p.n)}
             picked={isSel}
-            onHide={() => { hideParas([p.n]); setLastHidden(p.n); }}
+            onHide={() => { hideParas([p.n]); setUndo([p.n]); }}
             onRestore={() => restoreParas([p.n])}
             onPick={isTeacher ? () => togglePara(p.n) : undefined}
           >
