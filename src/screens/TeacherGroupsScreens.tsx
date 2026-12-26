@@ -11,6 +11,7 @@ import { Text } from '../i18n/T';
 import type { BasketStackParams } from '../navigation/types';
 import { cleanNote, isFinished, itemsByDifficulty, KIND_LABELS, reasonOf, reportOfTask, STATE_LABELS, studentsByNeed } from '../teacher/report';
 import type { ReportCell, WorkReport, WorkState } from '../teacher/report';
+import { ReviewBox } from '../teacher/ReviewBox';
 import { colors, useSkinStyles } from '../theme';
 import { Button, Card, Chip, Loading, Notice, ProgressBar } from '../ui/kit';
 import { TextInput } from '../ui/TextInput';
@@ -168,7 +169,7 @@ export function TeacherReportScreen({ navigation, route }: NativeStackScreenProp
   const s = useSkinStyles(makeStyles);
   const { batch, taskId } = route.params;
   const load = useCallback(async () => (batch ? teacherBatchReport(batch) : reportOfTask(await teacherTask(taskId ?? 0))), [batch, taskId]);
-  const { data, error } = useLoaded<WorkReport>(load);
+  const { data, error, refresh } = useLoaded<WorkReport>(load);
   const [byItems, setByItems] = useState(false);
   const [open, setOpen] = useState<string | null>(taskId ? 'only' : null);
   const toggle = (key: string) => setOpen(open === key ? null : key);
@@ -211,6 +212,7 @@ export function TeacherReportScreen({ navigation, route }: NativeStackScreenProp
                     </View>
                     <ProgressBar pct={x.pct} />
                     {shown ? data.items.map((i) => <CellLine key={i.key} label={i.label} cell={x.items[i.key]} report={data} />) : <Text style={s.link}>По пунктам ›</Text>}
+                    {x.state === 'done' ? <ReviewBox key={x.task_id + x.state} taskId={x.task_id} kind={data.kind} onDone={() => void refresh()} /> : null}
                   </Card>
                 </Pressable>
               );

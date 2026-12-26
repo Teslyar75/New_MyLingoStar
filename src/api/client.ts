@@ -977,6 +977,8 @@ export type PracticeTask = {
   lang?: string;
   state?: WorkState;
   late?: boolean;
+  /** Что написал учитель, когда принял или вернул. */
+  review_note?: string;
   title: string;
   note: string;
   set_id: string;
@@ -1194,6 +1196,9 @@ export const teacherNewCode = (groupId: number) => apiPost<{ join_code: string }
 export const teacherBatchReport = (batch: string) => apiGet<WorkReport>(`/api/teacher/batches/${encodeURIComponent(batch)}/report`);
 export const teacherTask = (taskId: number) =>
   apiGet<PracticeTask & { state: WorkState; late: boolean; student: { id: number; name: string } }>(`/api/teacher/tasks/${taskId}`);
+/** Принять сданную работу или вернуть с пояснением; пустой срок — прежний. */
+export const teacherReview = (taskId: number, body: { action: 'accept' | 'return'; note: string; deadline: string }) =>
+  apiPost<PracticeTask>(`/api/teacher/tasks/${taskId}/review`, body);
 /** Одна работа — каждому в группе; `student_ids` пуст — всей группе. */
 export const teacherAssign = (groupId: number, body: PracticeTaskInput & { student_ids: number[] }) =>
   apiPost<{ batch: string; tasks: number; kind?: WorkKind }>(`/api/teacher/groups/${groupId}/assign`, body);

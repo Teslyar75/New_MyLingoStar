@@ -187,6 +187,7 @@ export function BasketHomeScreen({ navigation }: NativeStackScreenProps<BasketSt
                 {t.total_items}
                 {t.deadline ? ` · срок ${t.deadline}` : ''}
               </Text>
+              {t.role === 'assigned' && t.state === 'returned' ? <Text style={s.returned}>↩ Вернули: посмотрите, что исправить</Text> : null}
               <ProgressBar pct={t.pct ?? 0} />
               <View style={s.actions}>
                 <Button small kind="secondary" title="Открыть задание" onPress={() => navigation.navigate('TaskDetail', { id: t.id })} />
@@ -390,6 +391,8 @@ export function TaskDetailScreen({ navigation, route }: NativeStackScreenProps<B
       {!task && !error ? <Loading /> : null}
       {error ? <Notice tone="warn" text={error} /> : null}
       {note ? <Notice text={note} /> : null}
+      {task?.role === 'assigned' && task.state === 'returned' ? <Notice tone="warn" text={'↩ Учитель вернул работу: ' + (task.review_note ?? '')} /> : null}
+      {task?.role === 'assigned' && task.state === 'accepted' ? <Notice text="✓ Учитель принял работу." /> : null}
       {exam && task?.complete ? <Notice text={'Результат: ' + (task.result ?? 0) + ' %'} /> : null}
       {canRun ? <Button title={exam ? '▶ Писать срез' : '✍️ Выполнять по порядку'} onPress={() => navigation.navigate('TaskRun', { id })} /> : null}
       <View style={{ height: 10 }} />
@@ -402,6 +405,7 @@ const makeStyles = () =>
   StyleSheet.create({
     muted: { color: colors.muted, fontSize: 13 },
     text: { color: colors.text, fontSize: 16, fontWeight: '600' },
+    returned: { color: colors.danger, fontSize: 14, fontWeight: '700' },
     h: { color: colors.text, fontSize: 17, fontWeight: '700' },
     actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 6, marginBottom: 6 },
     del: {
