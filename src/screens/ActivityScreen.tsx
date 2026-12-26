@@ -1,5 +1,5 @@
 /** «Календарь активности»: год занятий, недели столбцами. Открывается на сегодняшнем дне. */
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
@@ -26,7 +26,7 @@ export function ActivityScreen({ navigation }: NativeStackScreenProps<TodayStack
   const { days } = useActivity(!!pilot && !pilot.is_guest);
   const today = dayOf(Date.now());
   const [picked, setPicked] = useState(today);
-  const scroll = useRef<ScrollView>(null);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const weeks = useMemo(() => yearGrid(days, today), [days, today]);
   const studied = useMemo(() => weeks.flat().filter((d) => d && d.count > 0) as Array<{ day: string; count: number }>, [weeks]);
@@ -67,10 +67,10 @@ export function ActivityScreen({ navigation }: NativeStackScreenProps<TodayStack
                 <Text key={d} style={s.weekday}>{d}</Text>
               ))}
             </View>
-            <ScrollView ref={scroll} horizontal onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
+            <ScrollView ref={scroll} horizontal contentContainerStyle={s.weeks} onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
               {weeks.map((week, i) => (
                 <View key={i} style={s.week}>
-                  <View style={s.monthBox}>{months[i] ? <Text style={s.month} numberOfLines={1}>{months[i]}</Text> : null}</View>
+                  <View style={s.monthBox}>{months[i] ? <Text style={s.month}>{months[i]}</Text> : null}</View>
                   {week.map((d, k) =>
                     d ? (
                       <Pressable
@@ -120,6 +120,7 @@ const makeStyles = () =>
     calendar: { flexDirection: 'row' },
     weekdays: { paddingTop: STEP, marginRight: 6 },
     weekday: { color: colors.muted, fontSize: 11, height: STEP, lineHeight: CELL },
+    weeks: { paddingBottom: 10 },
     week: { width: STEP },
     monthBox: { height: STEP, width: STEP, overflow: 'visible' },
     month: { color: colors.muted, fontSize: 11, position: 'absolute', left: 0, top: 0, width: STEP * 4 },

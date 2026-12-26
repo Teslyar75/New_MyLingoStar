@@ -33,9 +33,9 @@ export function TodayScreen({ navigation }: NativeStackScreenProps<TodayStackPar
   const { lang } = useStudyLanguage();
   const { assigned, refreshAssigned } = useBasket();
   const version = useProgressVersion();
-  const { days, goal } = useActivity(!!pilot && !pilot.is_guest);
   const [review, setReview] = useState<PathItem[] | null>(null);
   const [visit, setVisit] = useState(0);
+  const { days, goal } = useActivity(!!pilot && !pilot.is_guest, visit);
 
   useFocusEffect(
     useCallback(() => {

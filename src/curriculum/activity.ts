@@ -55,8 +55,8 @@ export function setGoal(n: number) {
   emit();
 }
 
-/** Дни занятий и цель. Без сети и у гостя — только свой счёт. */
-export function useActivity(signedIn: boolean): { days: Days; goal: number } {
+/** Дни занятий и цель. Без сети и у гостя — только свой счёт. Новый `visit` перечитывает журнал сервера. */
+export function useActivity(signedIn: boolean, visit = 0): { days: Days; goal: number } {
   useSyncExternalStore((cb) => (listeners.add(cb), () => void listeners.delete(cb)), () => version, () => version);
   const [server, setServer] = useState<{ scope: string; days: Days }>({ scope: '', days: {} });
   useEffect(() => {
@@ -71,6 +71,6 @@ export function useActivity(signedIn: boolean): { days: Days; goal: number } {
     return () => {
       alive = false;
     };
-  }, [signedIn]);
+  }, [signedIn, visit]);
   return { days: server.scope === scope ? mergeDays(own, server.days) : own, goal };
 }
