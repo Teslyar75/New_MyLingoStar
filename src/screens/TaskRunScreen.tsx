@@ -177,6 +177,7 @@ export function TaskRunScreen({ navigation, route }: NativeStackScreenProps<Bask
                 language={lang.ttsLocale}
                 studyLang={lang.code}
                 reportQuality={false}
+                exam={exam}
                 onResult={(score) => void send(() => practiceAttempt(id, null, Math.round(score), { itemKey: ex.key }))}
               />
             ) : null}
