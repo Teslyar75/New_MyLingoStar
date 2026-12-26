@@ -1,6 +1,6 @@
 /** Вкладка «Сегодня»: серия дней, цель, что повторить и куда идти дальше. */
 import { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
@@ -92,6 +92,7 @@ export function TodayScreen({ navigation }: NativeStackScreenProps<TodayStackPar
       crumbs={[{ label: 'Сегодня' }, { label: lang.name }]}
     >
       <View style={s.cards}>
+      <Pressable onPress={() => navigation.navigate('Activity')} accessibilityRole="button" accessibilityLabel="Календарь активности">
       <Card>
         <Text style={s.big}>{'🔥 Дней подряд: ' + series}</Text>
         <View style={s.week}>
@@ -104,7 +105,9 @@ export function TodayScreen({ navigation }: NativeStackScreenProps<TodayStackPar
             </View>
           ))}
         </View>
+        <Text style={s.link}>📅 Календарь активности ›</Text>
       </Card>
+      </Pressable>
 
       <Card>
         <Text style={s.h}>{done >= goal ? '🎯 Цель на сегодня выполнена' : '🎯 Цель на сегодня'}</Text>
@@ -156,6 +159,7 @@ const makeStyles = () =>
     dotToday: { borderColor: colors.accent },
     dotText: { color: colors.muted, fontWeight: '800' },
     dotTextOn: { color: colors.onAccent },
+    link: { color: colors.accent, fontSize: 14, fontWeight: '700', marginTop: 12 },
     cards: { gap: 12 },
     next: { gap: 10 },
   });
