@@ -27,8 +27,8 @@ export function LoginScreen() {
   const s = useSkinStyles(makeStyles);
   const { signIn, signUp } = useAuth();
   const { setDemo, server } = useAppState();
-  const [callsign, setCallsign] = useState('George Orwell');
-  const [pin, setPin] = useState('1984');
+  const [callsign, setCallsign] = useState('');
+  const [pin, setPin] = useState('');
   const [city, setCity] = useState('');
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [busy, setBusy] = useState(false);
