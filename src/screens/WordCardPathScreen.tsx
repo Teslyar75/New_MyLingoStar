@@ -197,6 +197,7 @@ export function WordCardPathScreen({ navigation, route }: Props) {
           { label: item.label },
         ]}
         onBack={() => navigation.goBack()}
+        keepContinue
         continueLabel={nextSibling ? `▶ Следующий глагол · ${nextSibling.label}` : '✓ К списку глаголов'}
         onContinue={
           nextSibling
@@ -238,6 +239,7 @@ export function WordCardPathScreen({ navigation, route }: Props) {
         { label: item ? item.label : '…' },
       ]}
       onBack={() => navigation.goBack()}
+      keepContinue
       continueLabel={
         nextExample >= 0
           ? `${review ? '▶ Повторить: пример' : '▶ Продолжить путь · пример'} ${nextExample + 1}`

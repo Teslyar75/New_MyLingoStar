@@ -42,6 +42,8 @@ import { WordCardPathScreen } from './src/screens/WordCardPathScreen';
 import { colors, useSkin } from './src/theme';
 import { SkinProvider } from './src/theme/SkinContext';
 import { FontScaleProvider } from './src/theme/fontScaleStore';
+import { Collapsible } from './src/ui/focusGestures';
+import { useFocusMode } from './src/ui/focusMode';
 
 const Tab = createBottomTabNavigator<RootTabs>();
 const TodayStack = createNativeStackNavigator<TodayStackParams>();
@@ -122,7 +124,9 @@ function BasketNavigator() {
 
 function CustomTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
+  const hidden = useFocusMode();
   return (
+    <Collapsible hidden={hidden}>
     <View
       style={[
         styles.tabBar,
@@ -166,6 +170,7 @@ function CustomTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
         );
       })}
     </View>
+    </Collapsible>
   );
 }
 
