@@ -5,6 +5,8 @@ export type AsrStatus = {
   lang?: string;
   reason?: string | null;
   model?: string | null;
+  /** Своей модели у сервера нет, но он оценит текст, распознанный в браузере. */
+  client?: boolean;
 };
 
 const ASR_LANGS = ['en', 'de', 'es', 'fr', 'it'];

@@ -13,6 +13,7 @@ import { Platform } from 'react-native';
 import { getUiLanguage } from '../i18n/uiLanguageStore';
 import { isEmbedded, notifyProgress } from '../integration/hostBridge';
 import { canRecognize, NO_MODEL, statusFor, type AsrStatus } from './asrLang';
+import { browserAsrReady, recognizeInBrowser } from './browserAsr';
 import { cacheable, cachedGet } from '../offline/cache';
 import type { WorkKind, WorkReport, WorkState } from '../teacher/report';
 import { grammarCheckPayload, type GrammarSource, type GrammarModule } from '../grammarCatalog';
@@ -651,9 +652,15 @@ export type AsrResult = {
   xp?: number;
 };
 
+/** Языки, речь на которых распознаёт браузер, а сервер только ставит оценку. */
+const inBrowser = new Set<string>();
+
 export async function asrStatus(lang = 'en'): Promise<AsrStatus> {
   if (!canRecognize(lang)) return { ok: false, lang, reason: NO_MODEL };
-  return statusFor(lang, await apiGet<AsrStatus>('/api/english/asr/status' + (lang === 'en' ? '' : `?lang=${lang}`)));
+  const status = statusFor(lang, await apiGet<AsrStatus>('/api/english/asr/status' + (lang === 'en' ? '' : `?lang=${lang}`)));
+  if (!status.ok && status.client && (await browserAsrReady(lang))) inBrowser.add(lang);
+  else inBrowser.delete(lang);
+  return inBrowser.has(lang) ? { ...status, ok: true, reason: null } : status;
 }
 
 export type AsrUpload = Blob | { uri: string; name: string; type: string };
@@ -673,7 +680,9 @@ export async function asrCheck(opts: {
 
   const form = new FormData();
   // На телефоне React Native ждёт объект {uri, name, type}; в браузере — Blob.
-  if (typeof Blob !== 'undefined' && opts.file instanceof Blob) {
+  if (inBrowser.has(opts.lang ?? 'en') && typeof Blob !== 'undefined' && opts.file instanceof Blob) {
+    form.append('alternatives', JSON.stringify(await recognizeInBrowser(opts.file)));
+  } else if (typeof Blob !== 'undefined' && opts.file instanceof Blob) {
     form.append('audio', opts.file, 'utterance.webm');
   } else {
     form.append('audio', opts.file as Blob);
