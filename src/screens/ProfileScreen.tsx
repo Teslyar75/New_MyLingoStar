@@ -1,4 +1,5 @@
 /** Профиль: аккаунт, оформление (скины Star Typing), статус связи с сервером и Vosk ASR, легенда цветов дорожки. */
+import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from '../i18n/T';
 
@@ -6,6 +7,10 @@ import { API_URL } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { LanguageSelectorCard } from '../components/LanguagePicker';
 import { UiLanguageSelectorCard } from '../components/UiLanguagePicker';
+import { StarSheets, type StarSheet } from '../components/StarSheets';
+import { isEmbedded } from '../integration/hostBridge';
+import { text as starText } from '../star/texts';
+import { useLanguage } from '../i18n/LanguageContext';
 import { OfflineCard } from '../offline/OfflineCard';
 import { CoursesCard } from '../courses/CoursesCard';
 import { PathScaffold } from '../components/PathScaffold';
@@ -21,6 +26,8 @@ export function ProfileScreen() {
   const s = useSkinStyles(makeStyles);
   const { pilot, signOut } = useAuth();
   const { server, asr, checkConnection, demo, setDemo } = useAppState();
+  const { interfaceLanguage: lang } = useLanguage();
+  const [sheet, setSheet] = useState<StarSheet>(null);
   return (
     <PathScaffold title="Профиль" crumbs={[{ label: 'Профиль' }]}>
       <Card>
@@ -34,6 +41,15 @@ export function ProfileScreen() {
           <Text style={s.muted}>Вы не вошли. Прогресс демо хранится только на этом устройстве.</Text>
         )}
       </Card>
+
+      {/* Внутри Star Typing остальное и так рядом, а «На телефон» есть у программы. */}
+      {isEmbedded() ? null : (
+        <Card>
+          <Button title={starText(lang, 'apps')} onPress={() => setSheet('apps')} />
+          <Button title={starText(lang, 'share_title')} kind="secondary" onPress={() => setSheet('share')} />
+          <StarSheets sheet={sheet} onClose={() => setSheet(null)} />
+        </Card>
+      )}
 
       <OfflineCard />
 

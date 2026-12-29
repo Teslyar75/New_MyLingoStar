@@ -369,12 +369,6 @@ export const apiGet = <T>(path: string): Promise<T> =>
 export const apiPost = <T>(path: string, body?: unknown) =>
   apiRequest<T>(path, { method: 'POST', body });
 
-export const login = (callsign: string, pin: string) =>
-  apiPost<AuthResponse>('/api/pilots/login', { callsign, pin });
-
-export const register = (callsign: string, pin: string, city = '') =>
-  apiPost<AuthResponse>('/api/pilots/register', { callsign, pin, city });
-
 export const updateCity = (city: string) => apiRequest<Pilot>('/api/pilots/me', { method: 'PATCH', body: { city } });
 
 /** Группа, которая занимается в приложении и разрешила себя показывать. */
