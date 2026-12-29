@@ -258,3 +258,8 @@ powershell -ExecutionPolicy Bypass -File .\build-mobile-module.ps1
 - расширение курсов **немецкого, испанского, французского и итальянского** языков;
 - расширенная **аналитика прогресса** ученика;
 - **книги без сети** и проверка произношения на самом телефоне.
+
+## Приложение для Android
+
+APK собирает workflow `phone-apps.yml` репозитория [My_Lab_Star_GO](https://github.com/Teslyar75/My_Lab_Star_GO).
+Адрес своего сервера Star Typing вводят на экране входа: «Изменить адрес сервера».

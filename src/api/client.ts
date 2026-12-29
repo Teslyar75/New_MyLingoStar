@@ -15,12 +15,33 @@ import { isEmbedded, notifyProgress } from '../integration/hostBridge';
 import { canRecognize, NO_MODEL, statusFor, type AsrStatus } from './asrLang';
 import { browserAsrReady, recognizeInBrowser } from './browserAsr';
 import { cacheable, cachedGet } from '../offline/cache';
+import { cleanServer } from './server';
+import { kvGet, kvSet } from '../storage/kv';
 import type { WorkKind, WorkReport, WorkState } from '../teacher/report';
 import { grammarCheckPayload, type GrammarSource, type GrammarModule } from '../grammarCatalog';
 
 const TOKEN_KEY = 'st_token';
 const RAW_API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://10.0.2.2:8000';
-export const API_URL = RAW_API_URL.replace(/\/$/, '');
+export let API_URL = RAW_API_URL.replace(/\/$/, '');
+
+const SERVER_KEY = 'mylingo.server';
+/** Адрес из сборки годится только эмулятору: на телефоне его задают на экране входа. */
+export const serverUnset = (): boolean => API_URL === 'http://10.0.2.2:8000';
+
+/** До первого запроса: адрес, который ввели на этом устройстве. Встроенному модулю не нужен. */
+export async function loadServer(): Promise<void> {
+  if (API_URL === '') return;
+  const saved = cleanServer((await kvGet(SERVER_KEY).catch(() => null)) ?? '');
+  if (saved) API_URL = saved;
+}
+
+export async function setServer(raw: string): Promise<boolean> {
+  const url = cleanServer(raw);
+  if (!url) return false;
+  API_URL = url;
+  await kvSet(SERVER_KEY, url);
+  return true;
+}
 
 /** Модуль встроен в Star Typing и открыт с того же адреса: вход общий, по cookie сайта. */
 export const usesHostSession = (): boolean => API_URL === '' && isEmbedded();

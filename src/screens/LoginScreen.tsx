@@ -5,7 +5,7 @@ import { TextInput } from '../ui/TextInput';
 import { Text } from '../i18n/T';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { API_URL, ApiError } from '../api/client';
+import { API_URL, ApiError, serverUnset, setServer } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { useAppState } from '../context/AppStateContext';
 import { colors, gap, shape, type as font, useSkinStyles } from '../theme';
@@ -26,13 +26,25 @@ function messageFor(error: unknown): string {
 export function LoginScreen() {
   const s = useSkinStyles(makeStyles);
   const { signIn, signUp } = useAuth();
-  const { setDemo, server } = useAppState();
+  const { setDemo, server, checkConnection } = useAppState();
   const [callsign, setCallsign] = useState('');
   const [pin, setPin] = useState('');
   const [city, setCity] = useState('');
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const [address, setAddress] = useState<string | null>(serverUnset() ? '' : null);   // null — поле скрыто
+
+  const saveAddress = async () => {
+    if (!(await setServer(address ?? ''))) {
+      setError('Адрес не распознан. Пример: 192.168.0.104:8000');
+      return;
+    }
+    setError(null);
+    setAddress(null);
+    await checkConnection();
+  };
 
   /** Новый аккаунт — со своими данными, а не с подставленными для входа. */
   const switchMode = () => {
@@ -68,9 +80,30 @@ export function LoginScreen() {
         </View>
         <Text style={s.title}>Английский · путь уроков</Text>
         <Text style={s.lead}>Входите тем же аккаунтом, что и на десктопе и в вебе Star Typing. Прогресс и словарь общие.</Text>
-        <Text style={s.status}>
-          Сервер {API_URL}: {server === 'checking' ? 'проверяем…' : server === 'online' ? 'на связи' : 'недоступен'}
-        </Text>
+        {address === null ? (
+          <>
+            <Text style={s.status}>
+              Сервер {API_URL}: {server === 'checking' ? 'проверяем…' : server === 'online' ? 'на связи' : 'недоступен'}
+            </Text>
+            {API_URL ? <Button small kind="secondary" title="Изменить адрес сервера" onPress={() => setAddress(API_URL)} /> : null}
+          </>
+        ) : (
+          <View style={s.form}>
+            <Text style={s.label}>Адрес сервера Star Typing</Text>
+            <TextInput
+              style={s.input}
+              value={address}
+              onChangeText={setAddress}
+              placeholder="192.168.0.104:8000"
+              placeholderTextColor={colors.muted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+            />
+            <Text style={s.label}>Нужен, чтобы войти в свой аккаунт. Без сервера можно открыть офлайн-демо.</Text>
+            <Button small title="Сохранить адрес" onPress={() => void saveAddress()} />
+          </View>
+        )}
 
         <View style={s.form}>
           <Text style={s.label}>Позывной</Text>

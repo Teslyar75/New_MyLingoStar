@@ -1,11 +1,13 @@
 import { type BottomTabBarProps, createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from './src/i18n/T';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 
+import { API_URL, loadServer } from './src/api/client';
 import { AuthProvider, useAuth } from './src/auth/AuthContext';
 import { AppStateProvider, useAppState } from './src/context/AppStateContext';
 import { LessonBasketProvider } from './src/context/LessonBasketContext';
@@ -227,6 +229,11 @@ function AppStatusBar() {
 }
 
 export default function App() {
+  const [ready, setReady] = useState(API_URL === '');
+  useEffect(() => {
+    if (!ready) void loadServer().finally(() => setReady(true));   // адрес сервера — до первого запроса
+  }, [ready]);
+  if (!ready) return null;
   return (
     <SafeAreaProvider>
       <SkinProvider>
