@@ -7,14 +7,15 @@ import {
   clearToken,
   currentPilot,
   getToken,
-  login as apiLogin,
   loginByTicket,
   logout as apiLogout,
-  register as apiRegister,
   setToken,
+  updateCity,
   usesHostSession,
 } from '../api/client';
-import type { AuthResponse, Pilot } from '../api/client';
+import { API_URL } from '../api/client';
+import type { Pilot } from '../api/client';
+import { login as accountLogin, register as accountRegister, type Form } from '../star/api';
 import { isNetworkError, setCacheOwner } from '../offline/cache';
 import { forgetDownloads } from '../offline/download';
 import { setOnline } from '../offline/net';
@@ -26,8 +27,9 @@ const PILOT_KEY = 'mylingo.pilot';
 type AuthValue = {
   pilot: Pilot | null;
   ready: boolean;
-  signIn: (callsign: string, pin: string) => Promise<void>;
-  signUp: (callsign: string, pin: string, city?: string) => Promise<void>;
+  /** Аккаунт Star Typing: тот же ник и пароль, что на сайте. Пилот без аккаунта входит кодом доступа. */
+  signIn: (form: Form) => Promise<void>;
+  signUp: (form: Form, city?: string) => Promise<void>;
   signOut: () => Promise<void>;
   /** Сервер уже сохранил выбор: обновляем локального пилота без повторного логина. */
   updatePilot: (patch: Partial<Pilot>) => void;
@@ -121,15 +123,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       updatePilot,
       reloadPilot,
       enterByTicket,
-      signIn: async (callsign, pin) => {
-        const auth: AuthResponse = await apiLogin(callsign, pin);
-        await setToken(auth.token);
-        setPilot(auth);
+      signIn: async (form) => {
+        await setToken((await accountLogin(API_URL, form)).token);
+        setPilot(await currentPilot());
       },
-      signUp: async (callsign, pin, city) => {
-        const auth: AuthResponse = await apiRegister(callsign, pin, city);
-        await setToken(auth.token);
-        setPilot(auth);
+      signUp: async (form, city) => {
+        await setToken((await accountRegister(API_URL, form)).token);
+        // Город — удобство: из-за него регистрация не срывается.
+        const me = city ? await updateCity(city).catch(() => null) : null;
+        setPilot(me ?? (await currentPilot()));
       },
       signOut: async () => {
         if (usesHostSession()) await apiLogout().catch(() => undefined);
