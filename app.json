@@ -13,10 +13,10 @@
     "android": {
       "package": "com.teslyar75.mylingostar",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "backgroundColor": "#F2461D",
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundImage": "./assets/adaptive-back.png",
+        "monochromeImage": "./assets/adaptive-mono.png"
       },
       "predictiveBackGestureEnabled": false
     },
