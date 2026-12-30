@@ -1,4 +1,4 @@
-/** Форма аккаунта Star Typing, «Поделиться» с QR и «Все приложения». Общие для четырёх приложений (см. shared/README.md). */
+/** Форма аккаунта Star Typing, «Поделиться» с QR и «Все приложения». Общие для пяти приложений (см. shared/README.md). */
 import Ionicons from "@expo/vector-icons/Ionicons";
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
@@ -189,7 +189,7 @@ export function AccountForm({ lang, look, name, server, setServer, enter, onApps
 }
 
 const SITE = "https://github.com/Teslyar75/My_Stamina#readme";
-const ALL = [["radio", "radio-outline"], ["player", "musical-notes-outline"], ["reader", "book-outline"], ["languages", "language-outline"], ["desktop", "desktop-outline"]] as const;
+const ALL = [["radio", "radio-outline"], ["player", "musical-notes-outline"], ["reader", "book-outline"], ["courses", "school-outline"], ["languages", "language-outline"], ["desktop", "desktop-outline"]] as const;
 
 /** Весь набор: получивший одно приложение видит остальные и основную программу. */
 export function AllApps({ app, lang, look }: Props) {
