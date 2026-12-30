@@ -3,6 +3,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
 import { AccountError, blockedByBrowser, serverInfo, type Form, type Info } from "./api";
+import DESKTOP from "./desktop.json";
 import QR from "./qr.json";
 import { text, TEXTS, type Key } from "./texts";
 
@@ -188,31 +189,48 @@ export function AccountForm({ lang, look, name, server, setServer, enter, onApps
   );
 }
 
-const SITE = "https://github.com/Teslyar75/My_Stamina#readme";
 const ALL = [["radio", "radio-outline"], ["player", "musical-notes-outline"], ["reader", "book-outline"], ["courses", "school-outline"], ["languages", "language-outline"], ["desktop", "desktop-outline"]] as const;
 
-/** Весь набор: получивший одно приложение видит остальные и основную программу. */
+/** Весь набор: получивший одно приложение видит остальные и основную программу, у каждой строки свой QR-код. */
 export function AllApps({ app, lang, look }: Props) {
+  const [qr, setQr] = useState<(typeof ALL)[number][0] | null>(null);
   return (
     <>
       <Text style={{ color: look.text, fontSize: 15, lineHeight: 21 }}>{text(lang, "apps_lead")}</Text>
       {ALL.map(([id, icon]) => {
         const mine = id === app;
+        const code = id === "desktop" ? DESKTOP : QR[id];
+        const title = text(lang, `app_${id}`);
+        const verb = text(lang, id === "desktop" ? "more" : "install");
         return (
           <View key={id} style={[s.app, { borderColor: mine ? look.accent : look.muted, backgroundColor: look.bg }]}>
-            <Ionicons name={icon} size={28} color={look.accent} />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={{ color: look.text, fontSize: 16, fontWeight: "800" }}>{text(lang, `app_${id}`)}</Text>
-              <Text style={{ color: look.muted, fontSize: 13, lineHeight: 18 }}>{text(lang, `app_${id}_d`)}</Text>
-              {mine ? <Text style={{ color: look.accent, fontSize: 14, fontWeight: "700", marginTop: 6 }}>✓ {text(lang, "have")}</Text> : (
-                <Pressable
-                  accessibilityRole="link" accessibilityLabel={`${text(lang, id === "desktop" ? "more" : "install")}: ${text(lang, `app_${id}`)}`} style={s.get}
-                  onPress={() => void Linking.openURL(id === "desktop" ? SITE : `${QR[id].url}&lang=${lang}`).catch(() => undefined)}
-                >
-                  <Text style={{ color: look.accent, fontSize: 15, fontWeight: "800" }}>{text(lang, id === "desktop" ? "more" : "install")} ›</Text>
-                </Pressable>
-              )}
+            <View style={{ flexDirection: "row", gap: 12 }}>
+              <Ionicons name={icon} size={28} color={look.accent} />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={{ color: look.text, fontSize: 16, fontWeight: "800" }}>{title}</Text>
+                <Text style={{ color: look.muted, fontSize: 13, lineHeight: 18 }}>{text(lang, `app_${id}_d`)}</Text>
+                <View style={s.acts}>
+                  {mine ? <Text style={{ color: look.accent, fontSize: 14, fontWeight: "700" }}>✓ {text(lang, "have")}</Text> : (
+                    <Pressable
+                      accessibilityRole="link" accessibilityLabel={`${verb}: ${title}`} style={s.get}
+                      onPress={() => void Linking.openURL(id === "desktop" ? code.url : `${code.url}&lang=${lang}`).catch(() => undefined)}
+                    >
+                      <Text style={{ color: look.accent, fontSize: 15, fontWeight: "800" }}>{verb} ›</Text>
+                    </Pressable>
+                  )}
+                  <Pressable accessibilityRole="button" accessibilityLabel={`${text(lang, "qr")}: ${title}`} accessibilityState={{ expanded: qr === id }} onPress={() => setQr(qr === id ? null : id)} style={[s.get, s.qr]}>
+                    <Ionicons name={qr === id ? "chevron-up" : "qr-code-outline"} size={18} color={look.accent} />
+                    <Text style={{ color: look.accent, fontSize: 15, fontWeight: "800" }}>{text(lang, "qr")}</Text>
+                  </Pressable>
+                </View>
+              </View>
             </View>
+            {qr === id ? (
+              <View style={{ alignItems: "center", gap: 8 }}>
+                <QrCode {...code} cell={6} />
+                {id === "desktop" ? null : <Text style={{ color: look.muted, fontSize: 13, lineHeight: 18, textAlign: "center" }}>{text(lang, "share_hint")}</Text>}
+              </View>
+            ) : null}
           </View>
         );
       })}
@@ -226,10 +244,22 @@ export function runs(row: string, size: number): [from: number, length: number][
   return [...bits.matchAll(/1+/g)].map((m) => [m.index, m[0].length]);
 }
 
+function QrCode({ url, size, rows, cell = 7 }: { url: string; size: number; rows: string[]; cell?: number }) {
+  return (
+    // Белое поле в четыре клетки требует стандарт QR; полпикселя внахлёст — чтобы между строками не было швов.
+    <View accessible accessibilityRole="image" accessibilityLabel={`QR ${url}`} style={{ backgroundColor: "#fff", padding: cell * 4, borderRadius: 12 }}>
+      <View style={{ width: cell * size, height: cell * size }}>
+        {rows.map((row, y) => runs(row, size).map(([x, n]) => (
+          <View key={`${y}-${x}`} style={{ position: "absolute", left: x * cell, top: y * cell, width: n * cell, height: cell + 0.5, backgroundColor: "#000" }} />
+        )))}
+      </View>
+    </View>
+  );
+}
+
 export function ShareApp({ app, name, lang, look }: Props) {
-  const { url, size, rows } = QR[app];
+  const { url } = QR[app];
   const [copied, setCopied] = useState(false);
-  const cell = 7;
   const send = async () => {
     const nav = (globalThis as { navigator?: Navigator }).navigator;
     try {
@@ -246,14 +276,7 @@ export function ShareApp({ app, name, lang, look }: Props) {
   return (
     <View style={{ alignItems: "center", gap: 14 }}>
       <Text style={[s.big, { color: look.text }]}>{name}</Text>
-      {/* Белое поле в четыре клетки требует стандарт QR; полпикселя внахлёст — чтобы между строками не было швов. */}
-      <View accessible accessibilityRole="image" accessibilityLabel={`QR ${url}`} style={{ backgroundColor: "#fff", padding: cell * 4, borderRadius: 12 }}>
-        <View style={{ width: cell * size, height: cell * size }}>
-          {rows.map((row, y) => runs(row, size).map(([x, n]) => (
-            <View key={`${y}-${x}`} style={{ position: "absolute", left: x * cell, top: y * cell, width: n * cell, height: cell + 0.5, backgroundColor: "#000" }} />
-          )))}
-        </View>
-      </View>
+      <QrCode {...QR[app]} />
       <Text style={{ color: look.muted, fontSize: 14, lineHeight: 20, textAlign: "center" }}>{text(lang, "share_hint")}</Text>
       <Text accessibilityRole="link" selectable onPress={() => void Linking.openURL(url).catch(() => undefined)} style={{ color: look.accent, fontSize: 13, textAlign: "center" }}>{url}</Text>
       <View style={{ alignSelf: "stretch" }}><Button main look={look} label={text(lang, copied ? "copied" : "send")} onPress={() => void send()} /></View>
@@ -275,7 +298,9 @@ const s = StyleSheet.create({
   input: { flex: 1, minWidth: 0, minHeight: 46, paddingHorizontal: 14, fontSize: 16 },
   eye: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   radio: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44 },
-  app: { flexDirection: "row", gap: 12, padding: 14, borderRadius: 14, borderWidth: 1 },
+  acts: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 22 },
+  qr: { flexDirection: "row", alignItems: "center", gap: 6 },
+  app: { gap: 12, padding: 14, borderRadius: 14, borderWidth: 1 },
   get: { minHeight: 40, justifyContent: "center", alignSelf: "flex-start" },
   btn: { minHeight: 48, borderRadius: 12, borderWidth: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 14 },
   btnText: { fontSize: 15, fontWeight: "800", textAlign: "center" },
