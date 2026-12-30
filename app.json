@@ -13,7 +13,7 @@
     "android": {
       "package": "com.teslyar75.mylingostar",
       "adaptiveIcon": {
-        "backgroundColor": "#F2461D",
+        "backgroundColor": "#F0431C",
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundImage": "./assets/adaptive-back.png",
         "monochromeImage": "./assets/adaptive-mono.png"
